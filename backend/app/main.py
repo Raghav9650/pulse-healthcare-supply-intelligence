@@ -1,4 +1,5 @@
 """FastAPI application and database startup for healthcare supply intelligence."""
+
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -7,11 +8,25 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from .database import engine, Base, SessionLocal, upgrade_sqlite_schema
 from . import models
-from .seed import seed_canonical_network, seed_failure_injections
-from .api import facilities, inventory, transfers, milp, forecast, ledger, optimizer, integrity, forecaster, governance, copilot, stream, simulation
+from .api import (
+    copilot,
+    facilities,
+    forecast,
+    forecaster,
+    governance,
+    integrity,
+    inventory,
+    ledger,
+    milp,
+    optimizer,
+    simulation,
+    stream,
+    transfers,
+)
 from .api.deps import get_current_user_dep
+from .database import Base, SessionLocal, engine, upgrade_sqlite_schema
+from .seed import seed_canonical_network, seed_failure_injections
 
 logger = logging.getLogger("uvicorn.error")
 _POSTGRES_STARTUP_LOCK_ID = 0x50554C534532
@@ -56,6 +71,7 @@ def _initialize_database() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Initialize the database and canonical seed before serving requests."""
     # Schema or seed failures must prevent a false healthy startup.
     _initialize_database()
 
@@ -93,6 +109,7 @@ app.add_middleware(
 # Health
 @app.get("/health")
 def health():
+    """Report that the API process is responsive."""
     return {"status": "ok"}
 
 

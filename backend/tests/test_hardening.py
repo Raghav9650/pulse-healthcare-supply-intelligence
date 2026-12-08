@@ -3,27 +3,26 @@ from contextlib import contextmanager
 from datetime import date
 from types import SimpleNamespace
 
+import jwt
 import pulp
 import pytest
-import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from starlette.requests import Request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
 
 from app import main as app_main
 from app import models
-from app.database import DATABASE_URL, engine, normalize_database_url
 from app.api import deps as auth_deps
 from app.api.deps import get_current_user, get_db_session
 from app.api.inventory import router as inventory_router
 from app.api.optimizer import router as optimizer_router
 from app.api.transfers import router as transfers_router
-from app.contracts import OptimizerResponse
-from app.contracts import IntegrityRunResponse
+from app.contracts import IntegrityRunResponse, OptimizerResponse
+from app.database import DATABASE_URL, engine, normalize_database_url
 from app.integrity import run_integrity
 from app.optimizer import solve_optimizer
 from app.seed import seed_canonical_network
@@ -31,7 +30,9 @@ from app.seed import seed_canonical_network
 
 @pytest.fixture
 def fallback_db():
-    test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    test_engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     models.Base.metadata.create_all(test_engine)
     session = sessionmaker(bind=test_engine, autoflush=False)()
     seed_canonical_network(session)
@@ -66,10 +67,14 @@ def test_database_url_normalization(configured_url, expected_url):
 
 def test_demo_identity_headers_fail_closed_outside_explicit_local_mode(monkeypatch):
     def request_with(headers=None):
-        return Request({
-            "type": "http",
-            "headers": [(key.lower().encode(), value.encode()) for key, value in (headers or {}).items()],
-        })
+        return Request(
+            {
+                "type": "http",
+                "headers": [
+                    (key.lower().encode(), value.encode()) for key, value in (headers or {}).items()
+                ],
+            }
+        )
 
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("DEMO_AUTH_ENABLED", "true")
@@ -80,7 +85,8 @@ def test_demo_identity_headers_fail_closed_outside_explicit_local_mode(monkeypat
 
     monkeypatch.setenv("APP_ENV", "development")
     assert get_current_user(request_with({"X-User-Id": "demo-1", "X-User-Role": "admin"})) == {
-        "id": "demo-1", "role": "admin",
+        "id": "demo-1",
+        "role": "admin",
     }
     with pytest.raises(HTTPException) as missing:
         get_current_user(request_with())
@@ -141,14 +147,16 @@ def test_supabase_asymmetric_access_token_uses_verified_claims(monkeypatch):
             return SimpleNamespace(key=private_key.public_key())
 
     monkeypatch.setattr(auth_deps, "_jwks_client", lambda _url: TestJwksClient())
-    request = Request({
-        "type": "http",
-        "headers": [
-            (b"authorization", f"Bearer {token}".encode()),
-            (b"x-user-id", b"spoofed-admin"),
-            (b"x-user-role", b"admin"),
-        ],
-    })
+    request = Request(
+        {
+            "type": "http",
+            "headers": [
+                (b"authorization", f"Bearer {token}".encode()),
+                (b"x-user-id", b"spoofed-admin"),
+                (b"x-user-role", b"admin"),
+            ],
+        }
+    )
 
     assert get_current_user(request) == {"id": "verified-user", "role": "district_officer"}
 
@@ -176,10 +184,12 @@ def test_supabase_access_token_with_invalid_signature_is_rejected(monkeypatch):
             return SimpleNamespace(key=unrelated_key.public_key())
 
     monkeypatch.setattr(auth_deps, "_jwks_client", lambda _url: TestJwksClient())
-    request = Request({
-        "type": "http",
-        "headers": [(b"authorization", f"Bearer {token}".encode())],
-    })
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"authorization", f"Bearer {token}".encode())],
+        }
+    )
 
     with pytest.raises(HTTPException) as invalid:
         get_current_user(request)
@@ -200,28 +210,35 @@ def test_supabase_shared_secret_token_is_verified_by_auth_service(monkeypatch):
         )
 
     monkeypatch.setattr(auth_deps.httpx, "get", auth_response)
-    request = Request({
-        "type": "http",
-        "headers": [(b"authorization", f"Bearer {token}".encode())],
-    })
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"authorization", f"Bearer {token}".encode())],
+        }
+    )
 
     assert get_current_user(request) == {"id": "verified-user", "role": "admin"}
-    assert calls == [(
-        "https://pulse-auth.example/auth/v1/user",
-        {"apikey": "public-test-key", "Authorization": f"Bearer {token}"},
-        5,
-    )]
+    assert calls == [
+        (
+            "https://pulse-auth.example/auth/v1/user",
+            {"apikey": "public-test-key", "Authorization": f"Bearer {token}"},
+            5,
+        )
+    ]
 
 
 def test_transfer_state_cannot_be_patched_directly():
     app = FastAPI()
     app.include_router(transfers_router, prefix="/api/v1")
     with TestClient(app) as client:
-        response = client.patch("/api/v1/transfers/TR-UNTRUSTED", json={
-            "state": "approved",
-            "approved_by_1": "attacker-1",
-            "approved_by_2": "attacker-2",
-        })
+        response = client.patch(
+            "/api/v1/transfers/TR-UNTRUSTED",
+            json={
+                "state": "approved",
+                "approved_by_1": "attacker-1",
+                "approved_by_2": "attacker-2",
+            },
+        )
     assert response.status_code == 405
 
 
@@ -241,27 +258,35 @@ def test_optimizer_proposals_are_server_stamped_and_cannot_be_replayed(fallback_
         "packs": 1,
         "batch_id": "BN-X-B-001",
     }
-    fallback_db.add(models.OptimizerRun(
-        run_id="RUN-RECORDED-1", snapshot_id="SNAP-RECORDED-1",
-        run_timestamp="2026-12-08T12:00:00+00:00",
-        plan_json=json.dumps({"transfers": [proposal]}),
-    ))
+    fallback_db.add(
+        models.OptimizerRun(
+            run_id="RUN-RECORDED-1",
+            snapshot_id="SNAP-RECORDED-1",
+            run_timestamp="2026-12-08T12:00:00+00:00",
+            plan_json=json.dumps({"transfers": [proposal]}),
+        )
+    )
     fallback_db.commit()
     app = FastAPI()
     app.include_router(transfers_router, prefix="/api/v1")
     app.dependency_overrides[get_db_session] = lambda: fallback_db
     headers = {"X-User-Id": "pharmacist-1", "X-User-Role": "pharmacist"}
     body = {
-        "from_facility_id": source.id, "to_facility_id": destination.id,
-        "medicine_id": medicine.id, "quantity": 12, "packs": 1,
-        "batch_id": "BN-X-B-001", "optimizer_run_id": "RUN-RECORDED-1",
+        "from_facility_id": source.id,
+        "to_facility_id": destination.id,
+        "medicine_id": medicine.id,
+        "quantity": 12,
+        "packs": 1,
+        "batch_id": "BN-X-B-001",
+        "optimizer_run_id": "RUN-RECORDED-1",
         "proposal_id": "TR-RECORDED-PROPOSAL",
     }
     with TestClient(app) as client:
         created = client.post("/api/v1/transfers", json=body, headers=headers)
         replayed = client.post("/api/v1/transfers", json=body, headers=headers)
-        tampered = client.post("/api/v1/transfers", json={**body, "quantity": 24, "packs": 2},
-                               headers=headers)
+        tampered = client.post(
+            "/api/v1/transfers", json={**body, "quantity": 24, "packs": 2}, headers=headers
+        )
 
     assert created.status_code == 201
     assert created.json()["transfer_id"] == proposal["transfer_id"]
@@ -284,24 +309,51 @@ def test_inventory_creation_validates_references_and_derives_stock_fields(fallba
     app.dependency_overrides[get_db_session] = lambda: fallback_db
     headers = {"X-User-Id": "pharmacist-1", "X-User-Role": "pharmacist"}
     with TestClient(app) as client:
-        created = client.post("/api/v1/stock", json={
-            "facility_id": facility.id, "medicine_id": medicine.id,
-            "on_hand": 10, "daily_use": 2, "cover_days": 999, "status": "Healthy",
-        }, headers=headers)
-        duplicate = client.post("/api/v1/stock", json={
-            "facility_id": facility.id, "medicine_id": medicine.id,
-            "on_hand": 10, "daily_use": 2,
-        }, headers=headers)
-        invalid_batch = client.post("/api/v1/batches", json={
-            "facility_id": facility.id, "medicine_id": medicine.id,
-            "batch_number": "B-1", "qty_units": 8, "quantity": 12,
-            "expiry_date": "2027-01-01T00:00:00",
-        }, headers=headers)
-        missing_facility = client.post("/api/v1/batches", json={
-            "facility_id": 999, "medicine_id": medicine.id,
-            "batch_number": "B-2", "quantity": 12,
-            "expiry_date": "2027-01-01T00:00:00",
-        }, headers=headers)
+        created = client.post(
+            "/api/v1/stock",
+            json={
+                "facility_id": facility.id,
+                "medicine_id": medicine.id,
+                "on_hand": 10,
+                "daily_use": 2,
+                "cover_days": 999,
+                "status": "Healthy",
+            },
+            headers=headers,
+        )
+        duplicate = client.post(
+            "/api/v1/stock",
+            json={
+                "facility_id": facility.id,
+                "medicine_id": medicine.id,
+                "on_hand": 10,
+                "daily_use": 2,
+            },
+            headers=headers,
+        )
+        invalid_batch = client.post(
+            "/api/v1/batches",
+            json={
+                "facility_id": facility.id,
+                "medicine_id": medicine.id,
+                "batch_number": "B-1",
+                "qty_units": 8,
+                "quantity": 12,
+                "expiry_date": "2027-01-01T00:00:00",
+            },
+            headers=headers,
+        )
+        missing_facility = client.post(
+            "/api/v1/batches",
+            json={
+                "facility_id": 999,
+                "medicine_id": medicine.id,
+                "batch_number": "B-2",
+                "quantity": 12,
+                "expiry_date": "2027-01-01T00:00:00",
+            },
+            headers=headers,
+        )
 
     assert created.status_code == 201
     assert created.json()["cover_days"] == 5
@@ -335,10 +387,12 @@ def test_vercel_never_accepts_demo_identity_headers(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("DEMO_AUTH_ENABLED", "true")
     monkeypatch.setenv("VERCEL", "1")
-    request = Request({
-        "type": "http",
-        "headers": [(b"x-user-id", b"admin"), (b"x-user-role", b"admin")],
-    })
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"x-user-id", b"admin"), (b"x-user-role", b"admin")],
+        }
+    )
     with pytest.raises(HTTPException) as error:
         get_current_user(request)
     assert error.value.status_code == 401
@@ -372,10 +426,14 @@ def test_postgresql_startup_serializes_schema_and_seed(monkeypatch, schema_fails
     def begin():
         yield FakeConnection()
 
-    monkeypatch.setattr(app_main, "engine", SimpleNamespace(
-        dialect=SimpleNamespace(name="postgresql"),
-        begin=begin,
-    ))
+    monkeypatch.setattr(
+        app_main,
+        "engine",
+        SimpleNamespace(
+            dialect=SimpleNamespace(name="postgresql"),
+            begin=begin,
+        ),
+    )
     monkeypatch.setattr(app_main, "upgrade_sqlite_schema", lambda: None)
     monkeypatch.setattr(app_main.Base.metadata, "create_all", create_all)
     monkeypatch.setattr(app_main, "SessionLocal", lambda: FakeSession())
@@ -402,10 +460,45 @@ def test_postgresql_startup_serializes_schema_and_seed(monkeypatch, schema_fails
 
 def test_governance_and_substitution_tables_have_canonical_columns():
     expected = {
-        "atc_substitutes": {"id", "medicine_id", "substitute_medicine_id", "conversion_ratio", "clinical_notes"},
-        "credit_ledger": {"id", "facility_id", "entry_type", "amount", "balance_after", "reason", "ref_id", "created_at"},
-        "audit_logs": {"id", "actor_id", "actor_role", "action", "target_type", "target_id", "reason_code", "payload_json", "created_at"},
-        "alerts": {"id", "facility_id", "medicine_id", "tier", "severity", "message", "disposition_status", "acknowledged_by", "created_at"},
+        "atc_substitutes": {
+            "id",
+            "medicine_id",
+            "substitute_medicine_id",
+            "conversion_ratio",
+            "clinical_notes",
+        },
+        "credit_ledger": {
+            "id",
+            "facility_id",
+            "entry_type",
+            "amount",
+            "balance_after",
+            "reason",
+            "ref_id",
+            "created_at",
+        },
+        "audit_logs": {
+            "id",
+            "actor_id",
+            "actor_role",
+            "action",
+            "target_type",
+            "target_id",
+            "reason_code",
+            "payload_json",
+            "created_at",
+        },
+        "alerts": {
+            "id",
+            "facility_id",
+            "medicine_id",
+            "tier",
+            "severity",
+            "message",
+            "disposition_status",
+            "acknowledged_by",
+            "created_at",
+        },
     }
     for table, columns in expected.items():
         assert columns <= {column.name for column in models.Base.metadata.tables[table].columns}

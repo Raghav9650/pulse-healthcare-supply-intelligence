@@ -12,11 +12,13 @@ Canonical scenario:
   Medicine Z:  C=120 (surplus), B=15 (low), A=20 (normal)
                -> bundle C surplus onto multi-drug transport routes within caps
 """
-from datetime import date, datetime, timedelta
+
+from datetime import datetime, timedelta
+
 from sqlalchemy.orm import Session
 
-from .database import SessionLocal, engine, Base
-from . import models, schemas
+from . import models
+from .database import SessionLocal
 
 
 def seed_canonical_network(db: Session | None = None) -> None:
@@ -39,21 +41,27 @@ def seed_canonical_network(db: Session | None = None) -> None:
                 name="Central Depot",
                 tier="Central Depot",
                 area="Region HQ",
-                district_id="DIST-001", cold_chain_capable=True, controlled_license=True,
+                district_id="DIST-001",
+                cold_chain_capable=True,
+                controlled_license=True,
             ),
             models.Facility(
                 facility_code="B",
                 name="District Hospital",
                 tier="District Hospital",
                 area="District Capital",
-                district_id="DIST-001", cold_chain_capable=True, controlled_license=True,
+                district_id="DIST-001",
+                cold_chain_capable=True,
+                controlled_license=True,
             ),
             models.Facility(
                 facility_code="C",
                 name="Community Health Centre",
                 tier="CHC",
                 area="Rural Subdistrict",
-                district_id="DIST-001", cold_chain_capable=True, controlled_license=False,
+                district_id="DIST-001",
+                cold_chain_capable=True,
+                controlled_license=False,
             ),
         ]
         db.add_all(facilities)
@@ -61,9 +69,32 @@ def seed_canonical_network(db: Session | None = None) -> None:
 
         # ---- Medicines ----
         medicines = [
-            models.Medicine(code="X", name="Medicine X", description="Essential antibiotic", ven_tier="V", pack_size=12, atc_code="J01CA04"),
-            models.Medicine(code="Y", name="Medicine Y", description="Cold-chain hypertension biologic", ven_tier="E", pack_size=12, cold_chain_required=True, atc_code="C09AA05"),
-            models.Medicine(code="Z", name="Medicine Z", description="Controlled intermittent-demand medicine", ven_tier="N", pack_size=12, is_controlled=True, atc_code="A10BA02"),
+            models.Medicine(
+                code="X",
+                name="Medicine X",
+                description="Essential antibiotic",
+                ven_tier="V",
+                pack_size=12,
+                atc_code="J01CA04",
+            ),
+            models.Medicine(
+                code="Y",
+                name="Medicine Y",
+                description="Cold-chain hypertension biologic",
+                ven_tier="E",
+                pack_size=12,
+                cold_chain_required=True,
+                atc_code="C09AA05",
+            ),
+            models.Medicine(
+                code="Z",
+                name="Medicine Z",
+                description="Controlled intermittent-demand medicine",
+                ven_tier="N",
+                pack_size=12,
+                is_controlled=True,
+                atc_code="A10BA02",
+            ),
         ]
         db.add_all(medicines)
         db.flush()
@@ -79,14 +110,14 @@ def seed_canonical_network(db: Session | None = None) -> None:
         stock_rows = [
             # (facility, medicine, on_hand, daily_use, cover_days, status)
             ("A", "X", 5, 1.25, 4.0, "Critical"),
-            ("B", "X", 100, 1.0, 100.0, "Healthy"), # surplus donor for the 14-day plan
+            ("B", "X", 100, 1.0, 100.0, "Healthy"),  # surplus donor for the 14-day plan
             ("C", "X", 20, 2.5, 8.0, "Healthy"),
-            ("A", "Y", 80, 2.0, 40.0, "Healthy"),   # donor surplus supports B and C
+            ("A", "Y", 80, 2.0, 40.0, "Healthy"),  # donor surplus supports B and C
             ("B", "Y", 10, 5.0, 2.0, "Critical"),
             ("C", "Y", 15, 5.0, 3.0, "Critical"),
             ("A", "Z", 20, 2.0, 10.0, "Healthy"),
             ("B", "Z", 15, 3.0, 5.0, "Watch"),
-            ("C", "Z", 120, 3.0, 40.0, "Healthy"),   # surplus donor for B
+            ("C", "Z", 120, 3.0, 40.0, "Healthy"),  # surplus donor for B
         ]
         for f_code, m_code, on_hand, daily_use, cover, status in stock_rows:
             db.add(
@@ -225,12 +256,18 @@ def seed_failure_injections(
             continue
         key = f"seed-opening-{fac_code.facility_code}-{med_code.code}"
         if key not in known:
-            db.add(models.StockEvent(
-                event_key=key, stockcard_id=f"{fac_code.facility_code}-{med_code.code}",
-                facility_id=stock.facility_id, medicine_id=stock.medicine_id,
-                event_timestamp=now, effective_date=today - timedelta(days=89),
-                event_type="opening_balance", qty_units=stock.on_hand,
-            ))
+            db.add(
+                models.StockEvent(
+                    event_key=key,
+                    stockcard_id=f"{fac_code.facility_code}-{med_code.code}",
+                    facility_id=stock.facility_id,
+                    medicine_id=stock.medicine_id,
+                    event_timestamp=now,
+                    effective_date=today - timedelta(days=89),
+                    event_type="opening_balance",
+                    qty_units=stock.on_hand,
+                )
+            )
 
     fac_a, fac_b, fac_c = (facilities.get(code) for code in ("A", "B", "C"))
     med_x = medicines.get("X")
@@ -238,14 +275,48 @@ def seed_failure_injections(
         return
     # Backdated offline adjustment arrives after a newer event; effective-date replay must reorder it.
     fixtures = [
-        dict(event_key="seed-backdated-a-x", stockcard_id="A-X", facility_id=fac_a.id, medicine_id=med_x.id,
-             event_timestamp=now, effective_date=today - timedelta(days=20), event_type="offline_adjustment", qty_units=3),
-        dict(event_key="seed-newer-a-x", stockcard_id="A-X", facility_id=fac_a.id, medicine_id=med_x.id,
-             event_timestamp=now - timedelta(days=3), effective_date=today - timedelta(days=3), event_type="offline_adjustment", qty_units=-1),
-        dict(event_key="seed-zero-day-a-x", stockcard_id="A-X", facility_id=fac_a.id, medicine_id=med_x.id,
-             event_timestamp=now, effective_date=today - timedelta(days=10), event_type="dispense", qty_units=-8, is_zero_stock=True),
-        dict(event_key="seed-rationed-b-x", stockcard_id="B-X", facility_id=fac_b.id, medicine_id=med_x.id,
-             event_timestamp=now, effective_date=today - timedelta(days=1), event_type="dispense", qty_units=-4, is_rationed=True),
+        dict(
+            event_key="seed-backdated-a-x",
+            stockcard_id="A-X",
+            facility_id=fac_a.id,
+            medicine_id=med_x.id,
+            event_timestamp=now,
+            effective_date=today - timedelta(days=20),
+            event_type="offline_adjustment",
+            qty_units=3,
+        ),
+        dict(
+            event_key="seed-newer-a-x",
+            stockcard_id="A-X",
+            facility_id=fac_a.id,
+            medicine_id=med_x.id,
+            event_timestamp=now - timedelta(days=3),
+            effective_date=today - timedelta(days=3),
+            event_type="offline_adjustment",
+            qty_units=-1,
+        ),
+        dict(
+            event_key="seed-zero-day-a-x",
+            stockcard_id="A-X",
+            facility_id=fac_a.id,
+            medicine_id=med_x.id,
+            event_timestamp=now,
+            effective_date=today - timedelta(days=10),
+            event_type="dispense",
+            qty_units=-8,
+            is_zero_stock=True,
+        ),
+        dict(
+            event_key="seed-rationed-b-x",
+            stockcard_id="B-X",
+            facility_id=fac_b.id,
+            medicine_id=med_x.id,
+            event_timestamp=now,
+            effective_date=today - timedelta(days=1),
+            event_type="dispense",
+            qty_units=-4,
+            is_rationed=True,
+        ),
     ]
     for values in fixtures:
         if values["event_key"] not in known:
@@ -257,22 +328,50 @@ def seed_failure_injections(
         for offset, quantity in ((72, 2), (55, 1), (29, 4), (8, 1)):
             event_key = f"seed-intermittent-c-z-{offset}"
             if event_key not in known:
-                db.add(models.StockEvent(
-                    event_key=event_key, stockcard_id="C-Z", facility_id=facility_c.id,
-                    medicine_id=med_z.id, event_timestamp=now - timedelta(days=offset),
-                    effective_date=today - timedelta(days=offset), event_type="dispense",
-                    qty_units=-quantity,
-                ))
+                db.add(
+                    models.StockEvent(
+                        event_key=event_key,
+                        stockcard_id="C-Z",
+                        facility_id=facility_c.id,
+                        medicine_id=med_z.id,
+                        event_timestamp=now - timedelta(days=offset),
+                        effective_date=today - timedelta(days=offset),
+                        event_type="dispense",
+                        qty_units=-quantity,
+                    )
+                )
 
-    if not db.query(models.PhysicalCount).filter_by(facility_id=fac_a.id, medicine_id=med_x.id).first():
-        db.add(models.PhysicalCount(facility_id=fac_a.id, medicine_id=med_x.id,
-                                    count_date=today, physical_qty=0, system_qty=5))  # ghost stock discrepancy
-    if not db.query(models.Surveillance).filter_by(district_id="DIST-001", disease_code="ILI", date=today).first():
-        db.add(models.Surveillance(district_id="DIST-001", date=today, disease_code="ILI", case_count=240))
+    if (
+        not db.query(models.PhysicalCount)
+        .filter_by(facility_id=fac_a.id, medicine_id=med_x.id)
+        .first()
+    ):
+        db.add(
+            models.PhysicalCount(
+                facility_id=fac_a.id,
+                medicine_id=med_x.id,
+                count_date=today,
+                physical_qty=0,
+                system_qty=5,
+            )
+        )  # ghost stock discrepancy
+    if (
+        not db.query(models.Surveillance)
+        .filter_by(district_id="DIST-001", disease_code="ILI", date=today)
+        .first()
+    ):
+        db.add(
+            models.Surveillance(
+                district_id="DIST-001", date=today, disease_code="ILI", case_count=240
+            )
+        )
     route_fixtures = (
-        (fac_a, fac_b, 1.0, True), (fac_a, fac_c, 1.5, True),
-        (fac_b, fac_a, 1.0, True), (fac_b, fac_c, 1.5, False),
-        (fac_c, fac_a, 2.0, False), (fac_c, fac_b, 1.5, False),
+        (fac_a, fac_b, 1.0, True),
+        (fac_a, fac_c, 1.5, True),
+        (fac_b, fac_a, 1.0, True),
+        (fac_b, fac_c, 1.5, False),
+        (fac_c, fac_a, 2.0, False),
+        (fac_c, fac_b, 1.5, False),
     )
     existing_routes = {(row.from_id, row.to_id): row for row in db.query(models.Route).all()}
     for source, destination, transit, cold in route_fixtures:
@@ -280,13 +379,28 @@ def seed_failure_injections(
             cold = True
         existing_route = existing_routes.get((source.id, destination.id))
         if existing_route is None:
-            db.add(models.Route(from_id=source.id, to_id=destination.id, transit_days=transit,
-                                fixed_cost=350, var_cost=4.5,
-                                max_units=36 if (source.facility_code, destination.facility_code) in {("A", "B"), ("A", "C")} else 1200,
-                                max_volume=2.5, cold_chain_ok=cold))
+            db.add(
+                models.Route(
+                    from_id=source.id,
+                    to_id=destination.id,
+                    transit_days=transit,
+                    fixed_cost=350,
+                    var_cost=4.5,
+                    max_units=36
+                    if (source.facility_code, destination.facility_code) in {("A", "B"), ("A", "C")}
+                    else 1200,
+                    max_volume=2.5,
+                    cold_chain_ok=cold,
+                )
+            )
         elif source.facility_code == "A" and destination.facility_code == "C":
             existing_route.cold_chain_ok = True
     meds = list(medicines.values())
-    if len(meds) > 1 and not db.query(models.ATCSubstitute).filter_by(medicine_id=meds[0].id, substitute_medicine_id=meds[1].id).first():
+    if (
+        len(meds) > 1
+        and not db.query(models.ATCSubstitute)
+        .filter_by(medicine_id=meds[0].id, substitute_medicine_id=meds[1].id)
+        .first()
+    ):
         db.add(models.ATCSubstitute(medicine_id=meds[0].id, substitute_medicine_id=meds[1].id))
     db.commit()

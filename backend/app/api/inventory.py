@@ -1,11 +1,13 @@
 """Inventory / stock API routes."""
+
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
-from ..api.deps import get_db_session, get_current_user_dep
+from ..api.deps import get_current_user_dep, get_db_session
 from ..governance import AUTHORIZED, require_role
 
 router = APIRouter(tags=["inventory"])
@@ -20,7 +22,13 @@ def list_medicines(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
-    return db.query(models.Medicine).filter(models.Medicine.is_active.is_(True)).order_by(models.Medicine.id).all()
+    """List medicines in the canonical network."""
+    return (
+        db.query(models.Medicine)
+        .filter(models.Medicine.is_active.is_(True))
+        .order_by(models.Medicine.id)
+        .all()
+    )
 
 
 @router.get("/stock", response_model=List[schemas.StockOut])
@@ -28,6 +36,7 @@ def list_stock(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """List stockcards across all facilities."""
     return db.query(models.Stock).all()
 
 
@@ -37,16 +46,24 @@ def create_stock(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Create a stockcard after validating its facility and medicine."""
     require_role(current_user, AUTHORIZED)
     if db.get(models.Facility, payload.facility_id) is None:
         raise HTTPException(status_code=404, detail="Facility not found")
     if db.get(models.Medicine, payload.medicine_id) is None:
         raise HTTPException(status_code=404, detail="Medicine not found")
-    exists = db.query(models.Stock.id).filter_by(
-        facility_id=payload.facility_id, medicine_id=payload.medicine_id,
-    ).first()
+    exists = (
+        db.query(models.Stock.id)
+        .filter_by(
+            facility_id=payload.facility_id,
+            medicine_id=payload.medicine_id,
+        )
+        .first()
+    )
     if exists:
-        raise HTTPException(status_code=409, detail="Stockcard already exists for this facility and medicine")
+        raise HTTPException(
+            status_code=409, detail="Stockcard already exists for this facility and medicine"
+        )
 
     cover_days = payload.on_hand / payload.daily_use if payload.daily_use > 0 else 0
     obj = models.Stock(
@@ -62,7 +79,9 @@ def create_stock(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Stockcard conflicts with an existing record") from exc
+        raise HTTPException(
+            status_code=409, detail="Stockcard conflicts with an existing record"
+        ) from exc
     db.refresh(obj)
     return obj
 
@@ -73,6 +92,7 @@ def get_stock(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Return one stockcard by its database identifier."""
     obj = db.get(models.Stock, stock_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Stock not found")
@@ -84,6 +104,7 @@ def list_batches(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """List batch records across all facilities."""
     return db.query(models.Batch).all()
 
 
@@ -93,6 +114,7 @@ def create_batch(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Create a batch after validating its facility and medicine."""
     require_role(current_user, AUTHORIZED)
     if db.get(models.Facility, payload.facility_id) is None:
         raise HTTPException(status_code=404, detail="Facility not found")
@@ -108,6 +130,8 @@ def create_batch(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Batch identifier conflicts with an existing record") from exc
+        raise HTTPException(
+            status_code=409, detail="Batch identifier conflicts with an existing record"
+        ) from exc
     db.refresh(obj)
     return obj

@@ -9,5 +9,9 @@ export const metadata: Metadata = {
   description: "Inventory intelligence and resilient medicine distribution.",
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className={`${geist.variable} ${mono.variable}`}><body>{children}</body></html>;
+  return (
+    <html lang="en" className={`${geist.variable} ${mono.variable}`}>
+      <body>{children}</body>
+    </html>
+  );
 }

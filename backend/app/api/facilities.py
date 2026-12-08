@@ -1,10 +1,12 @@
 """Facilities API routes."""
+
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
-from ..api.deps import get_db_session, get_current_user_dep
+from ..api.deps import get_current_user_dep, get_db_session
 from ..governance import require_role
 
 router = APIRouter(tags=["facilities"])
@@ -15,6 +17,7 @@ def list_facilities(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """List all facilities visible to the authenticated user."""
     return db.query(models.Facility).all()
 
 
@@ -24,6 +27,7 @@ def create_facility(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Create a facility from the validated request payload."""
     require_role(current_user, {"admin"})
     existing = (
         db.query(models.Facility)
@@ -45,6 +49,7 @@ def get_facility(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Return one facility by its database identifier."""
     obj = db.get(models.Facility, facility_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Facility not found")

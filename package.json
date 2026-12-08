@@ -6,7 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint src --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src package.json README.md CONTRIBUTING.md eslint.config.mjs prettier.config.mjs .github/workflows/ci.yml",
+    "format:check": "prettier --check src package.json README.md CONTRIBUTING.md eslint.config.mjs prettier.config.mjs .github/workflows/ci.yml",
+    "lint:python": "cd backend && python -m ruff check app tests",
+    "format:python": "cd backend && python -m ruff format app tests",
+    "format:check:python": "cd backend && python -m ruff format --check app tests",
+    "test:python": "cd backend && python -m pytest -q"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -22,10 +29,14 @@
     "tailwind-merge": "^2.6.0"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
+    "prettier": "^3.10.2",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0"
   },

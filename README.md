@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?style=flat-square)](https://www.sqlalchemy.org/)
 [![PuLP](https://img.shields.io/badge/MILP-PuLP%20%2B%20HiGHS-0EA5E9?style=flat-square)](https://coin-or.github.io/pulp/)
-[![Tests](https://img.shields.io/badge/tests-44%20passing-2EA44F?style=flat-square)](#verification)
+[![Tests](https://img.shields.io/badge/tests-45%20passing-2EA44F?style=flat-square)](#verification)
 [![License](https://img.shields.io/badge/license-MIT-3B82F6?style=flat-square)](#license)
 
   <sub>
@@ -52,13 +52,13 @@ Every recommendation carries a reason. Every refusal is logged. Every approval i
 
 ## Overview
 
-| Layer | What it delivers |
-|---|---|
-| **Ledger** | Idempotent event ingestion with effective-date replay and zero-stock-aware AMC |
-| **Demand** | Censored-demand recovery, ADI/CV² routing and P10–P99 quantiles |
-| **Optimization** | Whole-pack, batch-aware MILP on PuLP + HiGHS with a deterministic fallback |
-| **Governance** | Server-side RBAC, two-person overrides and append-only audit |
-| **Proof** | Deterministic 30-day policy-vs-baseline replay |
+| Layer            | What it delivers                                                               |
+| ---------------- | ------------------------------------------------------------------------------ |
+| **Ledger**       | Idempotent event ingestion with effective-date replay and zero-stock-aware AMC |
+| **Demand**       | Censored-demand recovery, ADI/CV² routing and P10–P99 quantiles                |
+| **Optimization** | Whole-pack, batch-aware MILP on PuLP + HiGHS with a deterministic fallback     |
+| **Governance**   | Server-side RBAC, two-person overrides and append-only audit                   |
+| **Proof**        | Deterministic 30-day policy-vs-baseline replay                                 |
 
 The result is a system that behaves like an operations tool, not a dashboard: it explains what it did, refuses what it must, and leaves evidence behind.
 
@@ -96,14 +96,14 @@ flowchart LR
   classDef hot fill:#0c2436,stroke:#38bdf8,color:#e8f2fb,stroke-width:1.5px
 ```
 
-| Stage | What happens |
-|---|---|
-| **Ingest** | Stock events arrive with a unique `event_key`; duplicate retries are rejected at the database boundary. |
-| **Reconcile** | Events replay by `effective_date`, so backdated offline sync lands in the right place. AMC uses 90 days and drops zero-stock days. |
-| **Recover** | Tobit-style recovery for continuous demand and truncated-Poisson EM for intermittent demand restore what stockouts hid. |
-| **Forecast** | ADI / CV² routing selects smooth, Croston or TSB behaviour; sparse series use district priors. Output is `P10 ≤ P50 ≤ P90 ≤ P99`. |
-| **Optimize** | A 14-day MILP selects packages, batches and routes under donor safety, FEFO, cooldown, shelf-life, cold-chain, licence and capacity gates. |
-| **Govern** | Approvals, dual sign-off, credits, alerts and audit rows persist; SSE pushes cursor-based updates to every client. |
+| Stage         | What happens                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Ingest**    | Stock events arrive with a unique `event_key`; duplicate retries are rejected at the database boundary.                                    |
+| **Reconcile** | Events replay by `effective_date`, so backdated offline sync lands in the right place. AMC uses 90 days and drops zero-stock days.         |
+| **Recover**   | Tobit-style recovery for continuous demand and truncated-Poisson EM for intermittent demand restore what stockouts hid.                    |
+| **Forecast**  | ADI / CV² routing selects smooth, Croston or TSB behaviour; sparse series use district priors. Output is `P10 ≤ P50 ≤ P90 ≤ P99`.          |
+| **Optimize**  | A 14-day MILP selects packages, batches and routes under donor safety, FEFO, cooldown, shelf-life, cold-chain, licence and capacity gates. |
+| **Govern**    | Approvals, dual sign-off, credits, alerts and audit rows persist; SSE pushes cursor-based updates to every client.                         |
 
 ---
 
@@ -124,11 +124,11 @@ The application includes six operational views:
 
 The seed is deliberately hostile: three facilities, three medicines, and every failure mode at once.
 
-| Facility | Tier | Medicine X | Medicine Y | Medicine Z |
-|---|---|---|---|---|
-| **A** | Central Depot | **5 units · ~4 days · Critical** | 80 · surplus | 20 · normal |
-| **B** | District Hospital | 100 · surplus, near expiry | 10 · **~2 days · Critical** | 15 · low |
-| **C** | Community Health Centre | 20 · normal | 15 · **~3 days · Critical** | 120 · surplus |
+| Facility | Tier                    | Medicine X                       | Medicine Y                  | Medicine Z    |
+| -------- | ----------------------- | -------------------------------- | --------------------------- | ------------- |
+| **A**    | Central Depot           | **5 units · ~4 days · Critical** | 80 · surplus                | 20 · normal   |
+| **B**    | District Hospital       | 100 · surplus, near expiry       | 10 · **~2 days · Critical** | 15 · low      |
+| **C**    | Community Health Centre | 20 · normal                      | 15 · **~3 days · Critical** | 120 · surplus |
 
 The optimizer responds with whole-pack FEFO transfers — for example **B → A, 24 units / 2 packs of X** and **C → B, 36 units / 3 packs of Z** — while refusing unsafe moves with a typed reason such as `cold_chain_route`, `controlled_license`, `donor_hysteresis` or `anti_cannibalization`.
 
@@ -137,12 +137,14 @@ The optimizer responds with whole-pack FEFO transfers — for example **B → A,
 ## Capabilities
 
 ### 1 · Event-sourced ledger and true AMC
+
 - `POST /api/v1/events/ingest` with a unique `event_key` is **idempotent** under retries and concurrent duplicates.
 - Effective-date replay reconciles backdated and offline events in the correct order.
 - 90-day monthlyized consumption (AMC) **excludes explicitly zero-stock days** instead of averaging them into demand.
 - Opening balances, zero-stock days, rationed dispensing, ghost stock and offline sync fixtures are seeded for testing.
 
 ### 2 · Constrained 14-day redistribution MILP
+
 - Integer **whole wholesale packs**, never fractional units.
 - `1.25 ×` seven-day donor safety buffer across all outgoing batches and routes.
 - Five-day post-receipt cooldown and at least five days of shelf life after transit.
@@ -153,6 +155,7 @@ The optimizer responds with whole-pack FEFO transfers — for example **B → A,
 - **WhyNotLog** explains every rejected route, batch and SKU with a stable reason code and snapshot.
 
 ### 3 · Inventory integrity and de-censoring
+
 - `IRI = physical_qty − system_qty`, with additive risk explanations (count age, transaction volume, emergency dispensing).
 - Three-lane cycle-count routing: **Count Now / Quick Verify / Auto-Adjust**, with idempotent adjustment keys.
 - **Tobit-style censored-demand recovery** for continuous demand and **truncated-Poisson EM** for intermittent demand.
@@ -160,6 +163,7 @@ The optimizer responds with whole-pack FEFO transfers — for example **B → A,
 - ATC substitute stock netted before net-shortage calculation.
 
 ### 4 · Multi-regime demand forecasting
+
 - ADI / CV² classification routes each series to smooth, Croston or TSB behaviour.
 - Sparse histories fall back to **district priors** with honest confidence bands.
 - Ordered **P10 ≤ P50 ≤ P90 ≤ P99** quantiles over a 14-day horizon.
@@ -167,6 +171,7 @@ The optimizer responds with whole-pack FEFO transfers — for example **B → A,
 - Results cached; a timeout or model error serves cache first, then a deterministic AMC fallback.
 
 ### 5 · Governance that is enforceable
+
 - Header-based demo RBAC (`pharmacist`, `district_officer`, `admin`).
 - Policy-blocked transfers require **two distinct authorized users** with matching reason codes.
 - Append-only audit, approval, credit and backstop records (ORM update/delete rejected).
@@ -176,12 +181,14 @@ The optimizer responds with whole-pack FEFO transfers — for example **B → A,
 - Emergency backstop allowed only when audited post-transfer demand exceeds the recorded P90.
 
 ### 6 · Offline-first frontend
+
 - Every API call sends `X-User-Id` and `X-User-Role`.
 - SSE live updates with cursor-based snapshots and keepalive.
 - Demo **Simulate offline** mode queues stock scans in `localStorage`; reconnecting syncs them idempotently.
 - Role-aware views, dual-signoff modal, WhyNotLog, Copilot drawer and a live solver snapshot.
 
 ### 7 · Proof by chaos replay
+
 - `POST /api/v1/simulation/chaos-30d` runs a **paired** policy-vs-naive replay on the same seed and demand sequence.
 - Injects outbreak demand, ghost stock, rationing, 48-hour offline sync, near-expiry lots and a forced forecaster timeout.
 - Verifies whole-pack, donor-floor, route-capacity and shelf-life invariants.
@@ -277,16 +284,16 @@ flowchart TD
 
 ## Tech stack
 
-| Layer | Choice |
-|---|---|
-| **Frontend** | Next.js 15 (App Router), React 19, TypeScript 5.7, Tailwind CSS 4 |
-| **UI** | Radix primitives, shadcn-style local primitives, Lucide icons, Recharts |
-| **Backend** | FastAPI 0.115, Pydantic v2, SQLAlchemy 2.0, Uvicorn |
-| **Optimization** | PuLP 3.3 + HiGHS (native solver, 5 s cap, deterministic fallback) |
-| **Statistics** | NumPy, deterministic models (Croston, TSB, Tobit, truncated Poisson) |
-| **Database** | SQLite by default (WAL); PostgreSQL via `DATABASE_URL` |
-| **Realtime** | Server-Sent Events |
-| **Testing** | pytest 8 + httpx / TestClient (44 tests) |
+| Layer            | Choice                                                                  |
+| ---------------- | ----------------------------------------------------------------------- |
+| **Frontend**     | Next.js 15 (App Router), React 19, TypeScript 5.7, Tailwind CSS 4       |
+| **UI**           | Radix primitives, shadcn-style local primitives, Lucide icons, Recharts |
+| **Backend**      | FastAPI 0.115, Pydantic v2, SQLAlchemy 2.0, Uvicorn                     |
+| **Optimization** | PuLP 3.3 + HiGHS (native solver, 5 s cap, deterministic fallback)       |
+| **Statistics**   | NumPy, deterministic models (Croston, TSB, Tobit, truncated Poisson)    |
+| **Database**     | SQLite by default (WAL); PostgreSQL via `DATABASE_URL`                  |
+| **Realtime**     | Server-Sent Events                                                      |
+| **Testing**      | pytest 8 + httpx / TestClient (45 tests)                                |
 
 ---
 
@@ -296,7 +303,7 @@ flowchart TD
 
 - Python **3.11+**
 - Node.js **20+** and npm
-- *(Optional)* PostgreSQL 14+
+- _(Optional)_ PostgreSQL 14+
 
 ### 1 · Backend
 
@@ -331,12 +338,12 @@ Open <http://localhost:3000>.
 
 Switch roles in the header (top-right):
 
-| Identity | Role | Use it to show |
-|---|---|---|
-| `user_pharma_1` | Pharmacist | ordinary approvals, offline queue |
-| `user_dist_1` | District Officer | policy overrides, chaos replay |
-| `user_admin_1` | Admin · Regional | first sign-off, admin views |
-| `user_admin_2` | Admin · National | second distinct sign-off |
+| Identity        | Role             | Use it to show                    |
+| --------------- | ---------------- | --------------------------------- |
+| `user_pharma_1` | Pharmacist       | ordinary approvals, offline queue |
+| `user_dist_1`   | District Officer | policy overrides, chaos replay    |
+| `user_admin_1`  | Admin · Regional | first sign-off, admin views       |
+| `user_admin_2`  | Admin · National | second distinct sign-off          |
 
 > The role switcher uses simulated headers only in local development. Production uses Supabase Auth tokens; Neon remains the application database. Gmail sign-in requires Google OAuth credentials in a separate Supabase Auth project.
 
@@ -344,17 +351,17 @@ Switch roles in the header (top-right):
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | `sqlite:///./app.db` | SQLAlchemy connection string. Use PostgreSQL in production. |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` in development; same-origin in production | Backend base URL used by the typed frontend client. |
-| `ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated browser origins for cross-origin frontend deployments. Vercel deployment and production hostnames are also included automatically. |
-| `APP_ENV` | `production` | Set to `development` or `demo` only for local/demo identity headers. |
-| `DEMO_AUTH_ENABLED` | `false` | Must be `true` with a local/demo `APP_ENV` to accept simulated identity headers. Always rejected on Vercel. |
-| `SUPABASE_URL` | unset | Supabase Auth project URL used by the backend to verify access tokens. |
-| `SUPABASE_PUBLISHABLE_KEY` | unset | Public Supabase key used only for legacy shared-secret token verification. Never use a service-role key. |
-| `NEXT_PUBLIC_SUPABASE_URL` | unset | Supabase Auth project URL used by the browser sign-in client. |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset | Public Supabase publishable key used by the browser sign-in client. |
+| Variable                               | Default                                                           | Purpose                                                                                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                         | `sqlite:///./app.db`                                              | SQLAlchemy connection string. Use PostgreSQL in production.                                                                                        |
+| `NEXT_PUBLIC_API_URL`                  | `http://localhost:8000` in development; same-origin in production | Backend base URL used by the typed frontend client.                                                                                                |
+| `ALLOWED_ORIGINS`                      | `http://localhost:3000,http://127.0.0.1:3000`                     | Comma-separated browser origins for cross-origin frontend deployments. Vercel deployment and production hostnames are also included automatically. |
+| `APP_ENV`                              | `production`                                                      | Set to `development` or `demo` only for local/demo identity headers.                                                                               |
+| `DEMO_AUTH_ENABLED`                    | `false`                                                           | Must be `true` with a local/demo `APP_ENV` to accept simulated identity headers. Always rejected on Vercel.                                        |
+| `SUPABASE_URL`                         | unset                                                             | Supabase Auth project URL used by the backend to verify access tokens.                                                                             |
+| `SUPABASE_PUBLISHABLE_KEY`             | unset                                                             | Public Supabase key used only for legacy shared-secret token verification. Never use a service-role key.                                           |
+| `NEXT_PUBLIC_SUPABASE_URL`             | unset                                                             | Supabase Auth project URL used by the browser sign-in client.                                                                                      |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset                                                             | Public Supabase publishable key used by the browser sign-in client.                                                                                |
 
 **PostgreSQL example:**
 
@@ -388,29 +395,29 @@ All routes are prefixed with `/api/v1` except `/health`.
 <details>
 <summary><strong>Show endpoints</strong></summary>
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/facilities` | Facility network |
-| `GET` | `/medicines` | Medicine catalogue |
-| `GET` | `/stock` | Stockcards |
-| `GET` | `/batches` | Batch ledger |
-| `POST` | `/events/ingest` | Idempotent stock-event ingestion |
-| `GET` | `/ledger/snapshot` | Effective-date snapshot + AMC |
-| `POST` | `/integrity/run` | Cycle-count risk + demand recovery |
-| `POST` | `/forecaster/run` | Multi-regime forecast with cache fallback |
-| `POST` | `/optimizer/solve` | 14-day whole-pack MILP plan |
-| `GET` | `/transfers` | Transfer proposals |
-| `POST` | `/transfers` | Create proposal |
-| `POST` | `/transfers/{id}/approve` | Authorized approval |
-| `POST` | `/transfers/override-policy` | Dual-signoff policy override |
-| `POST` | `/transfers/{id}/backstop` | Audited emergency backstop |
-| `GET` | `/alerts` | Tiered alerts |
-| `PATCH` | `/alerts/{id}/disposition` | Record alert disposition |
-| `GET` | `/audit/logs` | Immutable audit trail |
-| `GET` | `/credits` | Donor credit ledger |
-| `POST` | `/copilot/query` | Schema-gated copilot |
-| `GET` | `/stream/updates` | SSE live updates (`?once=true` for a snapshot) |
-| `POST` | `/simulation/chaos-30d` | Paired 30-day replay |
+| Method  | Path                         | Purpose                                        |
+| ------- | ---------------------------- | ---------------------------------------------- |
+| `GET`   | `/facilities`                | Facility network                               |
+| `GET`   | `/medicines`                 | Medicine catalogue                             |
+| `GET`   | `/stock`                     | Stockcards                                     |
+| `GET`   | `/batches`                   | Batch ledger                                   |
+| `POST`  | `/events/ingest`             | Idempotent stock-event ingestion               |
+| `GET`   | `/ledger/snapshot`           | Effective-date snapshot + AMC                  |
+| `POST`  | `/integrity/run`             | Cycle-count risk + demand recovery             |
+| `POST`  | `/forecaster/run`            | Multi-regime forecast with cache fallback      |
+| `POST`  | `/optimizer/solve`           | 14-day whole-pack MILP plan                    |
+| `GET`   | `/transfers`                 | Transfer proposals                             |
+| `POST`  | `/transfers`                 | Create proposal                                |
+| `POST`  | `/transfers/{id}/approve`    | Authorized approval                            |
+| `POST`  | `/transfers/override-policy` | Dual-signoff policy override                   |
+| `POST`  | `/transfers/{id}/backstop`   | Audited emergency backstop                     |
+| `GET`   | `/alerts`                    | Tiered alerts                                  |
+| `PATCH` | `/alerts/{id}/disposition`   | Record alert disposition                       |
+| `GET`   | `/audit/logs`                | Immutable audit trail                          |
+| `GET`   | `/credits`                   | Donor credit ledger                            |
+| `POST`  | `/copilot/query`             | Schema-gated copilot                           |
+| `GET`   | `/stream/updates`            | SSE live updates (`?once=true` for a snapshot) |
+| `POST`  | `/simulation/chaos-30d`      | Paired 30-day replay                           |
 
 </details>
 
@@ -429,33 +436,36 @@ curl -s -X POST http://localhost:8000/api/v1/optimizer/solve \
 ```bash
 # Backend
 cd backend
-.venv/bin/python -m pytest -q --tb=short      # 44 passed
-.venv/bin/python -m compileall -q app         # clean
+python -m pytest -q
+python -m ruff check app tests
+python -m ruff format --check app tests
 
 # Frontend
-npx tsc --noEmit                              # clean
-npm run build                                 # all routes prerendered
+npm run lint
+npm run typecheck
+npm run format:check
+npm run build
 ```
 
-| Suite | Focus |
-|---|---|
-| `test_ledger.py` | idempotency, effective-date replay, AMC exclusions, seed idempotency, quantile ordering |
-| `test_optimizer.py` | routes, integer packs, cooldowns, anti-cannibalization, cold chain and licence gates, capacity, fallback |
-| `test_integrity_forecaster.py` | demand recovery, cycle-count lanes, priors, timeout cache fallback |
-| `test_governance_copilot.py` | single-user rejection, dual sign-off, reason-code gates, credits, confirmation, P90 backstop |
-| `test_shadow_replay.py` | deterministic paired replay, invariants, artifacts |
-| `test_hardening.py` | schema completeness, startup hardening, compatibility |
+| Suite                          | Focus                                                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `test_ledger.py`               | idempotency, effective-date replay, AMC exclusions, seed idempotency, quantile ordering                  |
+| `test_optimizer.py`            | routes, integer packs, cooldowns, anti-cannibalization, cold chain and licence gates, capacity, fallback |
+| `test_integrity_forecaster.py` | demand recovery, cycle-count lanes, priors, timeout cache fallback                                       |
+| `test_governance_copilot.py`   | single-user rejection, dual sign-off, reason-code gates, credits, confirmation, P90 backstop             |
+| `test_shadow_replay.py`        | deterministic paired replay, invariants, artifacts                                                       |
+| `test_hardening.py`            | schema completeness, startup hardening, compatibility                                                    |
 
 ### Benchmark — 30 days, seed 42
 
-| Metric | MILP policy | Naive baseline |
-|---|---:|---:|
-| Network service level | **99.48%** | 64.37% |
-| Stockout days avoided | **+79** (Vital 20 · Essential 34 · Non-essential 25) | — |
-| Whole-pack transfers | 7 | 0 |
-| Expiry waste prevented | 2 units | — |
-| Audit coverage | 306 / 306 (100%) | — |
-| Unapproved policy breaches | **0** | — |
+| Metric                     |                                          MILP policy | Naive baseline |
+| -------------------------- | ---------------------------------------------------: | -------------: |
+| Network service level      |                                           **99.48%** |         64.37% |
+| Stockout days avoided      | **+79** (Vital 20 · Essential 34 · Non-essential 25) |              — |
+| Whole-pack transfers       |                                                    7 |              0 |
+| Expiry waste prevented     |                                              2 units |              — |
+| Audit coverage             |                                     306 / 306 (100%) |              — |
+| Unapproved policy breaches |                                                **0** |              — |
 
 > The replay is a deterministic synthetic benchmark over the canonical seed — a prototype proof, not an operational guarantee.
 
@@ -482,7 +492,8 @@ healthcare/
 │   │   ├── main.py              # FastAPI app, safe startup hook, routers
 │   │   ├── database.py          # engine/session, SQLite WAL, additive migrations
 │   │   ├── models.py            # facilities, medicines, batches, ledger, governance
-│   │   ├── contracts.py         # strict Pydantic v2 contracts
+│   │   ├── schemas.py           # legacy CRUD / forecast schemas
+│   │   ├── contracts.py         # strict canonical API contracts
 │   │   ├── seed.py              # canonical network + failure injections
 │   │   ├── optimizer.py         # 14-day whole-pack MILP
 │   │   ├── forecaster.py        # multi-regime demand + FEFO waste
@@ -491,13 +502,19 @@ healthcare/
 │   │   ├── pipeline.py          # SSE change envelopes + forecast orchestration
 │   │   ├── shadow_eval.py       # paired 30-day replay + artifacts
 │   │   └── api/                 # HTTP routers for every domain above
-│   ├── tests/                   # 28 pytest tests
-│   └── requirements.txt
+│   ├── tests/                   # pytest suite
+│   ├── requirements.txt
+│   ├── requirements-dev.txt     # Ruff and backend development dependencies
+│   └── pyproject.toml           # pytest and Ruff configuration
 ├── docs/assets/banner.svg       # README banner
 ├── src/
 │   ├── app/                     # Next.js routes: /, inventory, forecasts, transfers, governance, simulation
-│   ├── components/              # CommandCenter shell + UI primitives
-│   └── lib/api.ts               # typed client with RBAC headers + timeout
+│   ├── components/              # dashboard modules + UI primitives
+│   ├── hooks/                   # auth session and bounded network refresh hooks
+│   └── lib/                     # typed API client, auth and network helpers
+├── .editorconfig                # shared whitespace conventions
+├── CONTRIBUTING.md              # development setup and quality gates
+├── .github/workflows/ci.yml     # backend and frontend quality gates
 ├── scripts/                     # brief and README preview builders
 ├── LICENSE
 └── README.md
@@ -507,24 +524,23 @@ healthcare/
 
 ## What makes it different
 
-| | |
-|---|---|
-| **Explainability is an output** | WhyNotLog gives every rejected route, batch and SKU a stable reason and snapshot — not a silent omission. |
-| **Safety is inside the solve** | Donor buffers, cooldowns, shelf-life and policy gates are constraints; the fallback honours the same invariants. |
-| **Governance is in the data model** | Dual sign-off needs two distinct identities; approvals, credits and audit rows are append-only evidence. |
-| **Built for dirty data** | Idempotent ingestion, effective-date replay, censored-demand recovery and zero-stock-aware AMC. |
-| **Failure is a designed path** | Solver timeout → deterministic heuristic; forecast error → cache; backend down → offline queue; SSE loss → reconnect state. |
-| **Claims are benchmarked** | A paired, seed-controlled replay compares policy and naive baseline instead of asserting improvement. |
+|                                     |                                                                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **Explainability is an output**     | WhyNotLog gives every rejected route, batch and SKU a stable reason and snapshot — not a silent omission.                   |
+| **Safety is inside the solve**      | Donor buffers, cooldowns, shelf-life and policy gates are constraints; the fallback honours the same invariants.            |
+| **Governance is in the data model** | Dual sign-off needs two distinct identities; approvals, credits and audit rows are append-only evidence.                    |
+| **Built for dirty data**            | Idempotent ingestion, effective-date replay, censored-demand recovery and zero-stock-aware AMC.                             |
+| **Failure is a designed path**      | Solver timeout → deterministic heuristic; forecast error → cache; backend down → offline queue; SSE loss → reconnect state. |
+| **Claims are benchmarked**          | A paired, seed-controlled replay compares policy and naive baseline instead of asserting improvement.                       |
 
 ---
 
 ## Limitations & roadmap
 
-- Local/demo RBAC uses simulated headers (`X-User-Id` / `X-User-Role`); production and Vercel reject them. Production verifies Supabase Auth JWTs. Application data stays in Neon.
+- Local/demo RBAC uses simulated headers (`X-User-Id` / `X-User-Role`); production and Vercel reject them. Production verifies Supabase Auth JWTs. Application data stays in the configured PostgreSQL database.
 - SQLite is the default demo store; PostgreSQL is supported but full Alembic migration history is not yet included.
-- Forecasting is deterministic statistical modelling; scipy and LightGBM are optional and may need platform wheels.
 - Chaos replay is a synthetic simulator, not a real-time digital twin.
-- ESLint is not configured yet; TypeScript and the production build are clean.
+- Forecasting is deterministic statistical modelling; scipy and LightGBM are optional and may need platform wheels.
 
 **Next:** configure the production Google OAuth provider and account roles, Alembic migrations, vehicle routing and time windows, multi-depot procurement costs, and live DHIS2 / stockcard connectors.
 
@@ -532,15 +548,8 @@ healthcare/
 
 ## Contributing
 
-Issues and focused pull requests are welcome.
-
-```bash
-git checkout -b feat/your-change
-cd backend && .venv/bin/python -m pytest -q
-cd .. && npx tsc --noEmit && npm run build
-```
-
-Keep the API contract stable, add a test for behaviour changes, and explain new optimizer constraints in both the code and `WhyNotLog`.
+Issues and focused pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup,
+formatting, and validation instructions.
 
 ---
 

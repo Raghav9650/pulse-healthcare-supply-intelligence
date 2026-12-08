@@ -1,0 +1,7 @@
+node_modules/
+.next/
+backend/.venv/
+backend/.pytest_cache/
+coverage/
+dist/
+*.lock

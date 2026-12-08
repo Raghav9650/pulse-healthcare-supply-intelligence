@@ -1,6 +1,8 @@
 """Canonical multi-regime forecaster API with persisted cache fallback."""
-from time import monotonic
+
 from datetime import date
+from time import monotonic
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -20,6 +22,7 @@ def _key(request: ForecasterRequest) -> str:
 
 @router.post("/forecaster/run", response_model=ForecasterResponse)
 def run_forecaster(payload: ForecasterRequest, db: Session = Depends(get_db_session)):
+    """Run the canonical forecast and use cache or deterministic fallback on failure."""
     cache_key = _key(payload)
     try:
         started = monotonic()

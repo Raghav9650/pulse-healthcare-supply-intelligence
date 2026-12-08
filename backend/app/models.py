@@ -1,14 +1,26 @@
 """SQLAlchemy models for the Last-Mile Healthcare Supply Intelligence network."""
-from datetime import datetime, timezone
-import json
-from sqlalchemy import (
-    Column, Integer, String, Float, DateTime, ForeignKey, Text, Boolean, Enum,
-    Date, UniqueConstraint, CheckConstraint,
-)
-from sqlalchemy.orm import relationship, synonym
-from sqlalchemy import event as sqlalchemy_event
-from .database import Base
+
 import enum
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy.orm import relationship, synonym
+
+from .database import Base
 
 
 def utcnow() -> datetime:
@@ -38,8 +50,12 @@ class Facility(Base):
 
     stock_items = relationship("Stock", back_populates="facility", cascade="all, delete-orphan")
     batches = relationship("Batch", back_populates="facility", cascade="all, delete-orphan")
-    transfers_from = relationship("Transfer", foreign_keys="Transfer.from_facility_id", back_populates="from_facility")
-    transfers_to = relationship("Transfer", foreign_keys="Transfer.to_facility_id", back_populates="to_facility")
+    transfers_from = relationship(
+        "Transfer", foreign_keys="Transfer.from_facility_id", back_populates="from_facility"
+    )
+    transfers_to = relationship(
+        "Transfer", foreign_keys="Transfer.to_facility_id", back_populates="to_facility"
+    )
     audit_events = relationship("AuditLog", back_populates="facility")
 
 
@@ -135,8 +151,12 @@ class Transfer(Base):
     milp_run_id = Column(String, nullable=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
-    from_facility = relationship("Facility", foreign_keys=[from_facility_id], back_populates="transfers_from")
-    to_facility = relationship("Facility", foreign_keys=[to_facility_id], back_populates="transfers_to")
+    from_facility = relationship(
+        "Facility", foreign_keys=[from_facility_id], back_populates="transfers_from"
+    )
+    to_facility = relationship(
+        "Facility", foreign_keys=[to_facility_id], back_populates="transfers_to"
+    )
     medicine = relationship("Medicine")
     audit_events = relationship("AuditLog", back_populates="transfer")
 
@@ -175,7 +195,9 @@ class TransferApproval(Base):
     action = Column(String(30), nullable=False)
     reason_code = Column(String(80), nullable=False)
     approved_at = Column(DateTime, nullable=False, default=utcnow)
-    __table_args__ = (UniqueConstraint("transfer_id", "user_id", "action", name="uq_transfer_approval_actor"),)
+    __table_args__ = (
+        UniqueConstraint("transfer_id", "user_id", "action", name="uq_transfer_approval_actor"),
+    )
 
 
 class OfflineEvent(Base):
@@ -192,6 +214,7 @@ class OfflineEvent(Base):
 
 class StockEvent(Base):
     """Immutable, idempotently ingested stock ledger event."""
+
     __tablename__ = "stock_events"
     id = Column(Integer, primary_key=True)
     event_key = Column(String(160), nullable=False, unique=True, index=True)
@@ -248,7 +271,9 @@ class ATCSubstitute(Base):
     conversion_ratio = Column(Float, nullable=False, default=1.0)
     clinical_notes = Column(Text, nullable=False, default="")
     equivalence_ratio = synonym("conversion_ratio")
-    __table_args__ = (UniqueConstraint("medicine_id", "substitute_medicine_id", name="uq_atc_substitute"),)
+    __table_args__ = (
+        UniqueConstraint("medicine_id", "substitute_medicine_id", name="uq_atc_substitute"),
+    )
 
 
 class CreditLedger(Base):
@@ -330,7 +355,11 @@ def _populate_canonical_audit_fields(_mapper, _connection, row: AuditLog) -> Non
     if row.target_type is None and (row.transfer_id is not None or row.facility_id is not None):
         row.target_type = "transfer" if row.transfer_id is not None else "facility"
     if row.target_id is None:
-        row.target_id = str(row.transfer_id if row.transfer_id is not None else row.facility_id) if (row.transfer_id is not None or row.facility_id is not None) else None
+        row.target_id = (
+            str(row.transfer_id if row.transfer_id is not None else row.facility_id)
+            if (row.transfer_id is not None or row.facility_id is not None)
+            else None
+        )
     if row.payload_json is None:
         row.payload_json = row.detail or "{}"
     if row.reason_code is None and row.detail:

@@ -1,12 +1,13 @@
 """Forecast routes (LightGBM / SciPy placeholder)."""
-from typing import List, Optional
+
+from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..database import SessionLocal
 from .. import models
-from ..schemas import ForecastRequest, ForecastResponse, ForecastPoint
-from ..api.deps import get_db_session, get_current_user_dep
+from ..api.deps import get_current_user_dep, get_db_session
+from ..schemas import ForecastPoint, ForecastRequest, ForecastResponse
 
 router = APIRouter(tags=["forecast"])
 
@@ -25,9 +26,7 @@ def run_forecast(
     medicine = None
     if payload.medicine_code:
         medicine = (
-            db.query(models.Medicine)
-            .filter(models.Medicine.code == payload.medicine_code)
-            .first()
+            db.query(models.Medicine).filter(models.Medicine.code == payload.medicine_code).first()
         )
         if not medicine:
             raise HTTPException(status_code=404, detail="Medicine not found")
@@ -57,7 +56,14 @@ def run_forecast(
         demand = daily_use * (1.0 - 0.002 * d)
         lower = demand * 0.7
         upper = demand * 1.3
-        points.append(ForecastPoint(day=f"D{d:02d}", demand=round(demand, 2), lower=round(lower, 2), upper=round(upper, 2)))
+        points.append(
+            ForecastPoint(
+                day=f"D{d:02d}",
+                demand=round(demand, 2),
+                lower=round(lower, 2),
+                upper=round(upper, 2),
+            )
+        )
 
     return ForecastResponse(
         medicine=payload.medicine_code or "all",

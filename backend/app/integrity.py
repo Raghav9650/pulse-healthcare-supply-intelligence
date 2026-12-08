@@ -1,9 +1,10 @@
 """Inventory record integrity, explainable cycle-count routing and demand recovery."""
+
 from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from math import exp, erfc, pi, sqrt
+from math import erfc, exp, pi, sqrt
 from statistics import variance
 from typing import Any
 
@@ -12,20 +13,31 @@ from sqlalchemy.orm import Session
 from . import models
 
 
-def _count_risk(db: Session, count: models.PhysicalCount, today: date) -> tuple[float, dict[str, float]]:
-    prior = (db.query(models.PhysicalCount).filter(
-        models.PhysicalCount.facility_id == count.facility_id,
-        models.PhysicalCount.medicine_id == count.medicine_id,
-        models.PhysicalCount.count_date < count.count_date,
-    ).order_by(models.PhysicalCount.count_date.desc()).first())
+def _count_risk(
+    db: Session, count: models.PhysicalCount, today: date
+) -> tuple[float, dict[str, float]]:
+    prior = (
+        db.query(models.PhysicalCount)
+        .filter(
+            models.PhysicalCount.facility_id == count.facility_id,
+            models.PhysicalCount.medicine_id == count.medicine_id,
+            models.PhysicalCount.count_date < count.count_date,
+        )
+        .order_by(models.PhysicalCount.count_date.desc())
+        .first()
+    )
     days_since = min(365, (count.count_date - prior.count_date).days if prior else 90)
     window_start = today - timedelta(days=30)
-    events = db.query(models.StockEvent).filter(
-        models.StockEvent.facility_id == count.facility_id,
-        models.StockEvent.medicine_id == count.medicine_id,
-        models.StockEvent.effective_date >= window_start,
-        models.StockEvent.effective_date <= today,
-    ).all()
+    events = (
+        db.query(models.StockEvent)
+        .filter(
+            models.StockEvent.facility_id == count.facility_id,
+            models.StockEvent.medicine_id == count.medicine_id,
+            models.StockEvent.effective_date >= window_start,
+            models.StockEvent.effective_date <= today,
+        )
+        .all()
+    )
     tx_volume = len(events)
     emergency = sum(1 for row in events if row.event_type in {"emergency_dispense", "emergency"})
     # Additive, normalized feature contributions provide a transparent SHAP-style local explanation.
@@ -38,14 +50,24 @@ def _count_risk(db: Session, count: models.PhysicalCount, today: date) -> tuple[
 
 
 def run_integrity(db: Session, *, today: date | None = None) -> dict[str, Any]:
+    """Score physical-count discrepancies and return prioritized count lanes."""
     today = today or date.today()
-    counts = db.query(models.PhysicalCount).order_by(models.PhysicalCount.count_date, models.PhysicalCount.id).all()
+    counts = (
+        db.query(models.PhysicalCount)
+        .order_by(models.PhysicalCount.count_date, models.PhysicalCount.id)
+        .all()
+    )
     issues = []
     for count in counts:
         iri = count.physical_qty - count.system_qty
         risk, explanation = _count_risk(db, count, today)
         medicine = db.get(models.Medicine, count.medicine_id)
-        if medicine and (medicine.ven_tier or "").strip().lower() in {"v", "vital"} or abs(iri) > 5 or risk >= 0.7:
+        if (
+            medicine
+            and (medicine.ven_tier or "").strip().lower() in {"v", "vital"}
+            or abs(iri) > 5
+            or risk >= 0.7
+        ):
             lane = "count_now"
         elif abs(iri) <= 1:
             lane = "auto_adjust"
@@ -57,27 +79,56 @@ def run_integrity(db: Session, *, today: date | None = None) -> dict[str, Any]:
         adjustment_key = f"iri-count-{count.id}"
         adjusted = db.query(models.StockEvent).filter_by(event_key=adjustment_key).first()
         if lane == "auto_adjust" and iri and not adjusted:
-            stock = db.query(models.Stock).filter_by(facility_id=count.facility_id, medicine_id=count.medicine_id).first()
+            stock = (
+                db.query(models.Stock)
+                .filter_by(facility_id=count.facility_id, medicine_id=count.medicine_id)
+                .first()
+            )
             if stock:
-                db.add(models.StockEvent(
-                    event_key=adjustment_key, stockcard_id=f"{count.facility_id}-{count.medicine_id}",
-                    facility_id=count.facility_id, medicine_id=count.medicine_id,
-                    event_timestamp=datetime.now(timezone.utc), effective_date=count.count_date,
-                    event_type="cycle_count_adjustment", qty_units=iri,
-                ))
+                db.add(
+                    models.StockEvent(
+                        event_key=adjustment_key,
+                        stockcard_id=f"{count.facility_id}-{count.medicine_id}",
+                        facility_id=count.facility_id,
+                        medicine_id=count.medicine_id,
+                        event_timestamp=datetime.now(timezone.utc),
+                        effective_date=count.count_date,
+                        event_type="cycle_count_adjustment",
+                        qty_units=iri,
+                    )
+                )
                 stock.on_hand = count.physical_qty
-                stock.cover_days = count.physical_qty / stock.daily_use if stock.daily_use > 0 else 0
-                stock.status = "Critical" if stock.cover_days < 3 else "Watch" if stock.cover_days < 14 else "Healthy"
+                stock.cover_days = (
+                    count.physical_qty / stock.daily_use if stock.daily_use > 0 else 0
+                )
+                stock.status = (
+                    "Critical"
+                    if stock.cover_days < 3
+                    else "Watch"
+                    if stock.cover_days < 14
+                    else "Healthy"
+                )
                 adjusted = True
-        issues.append({
-            "id": count.id, "facility_id": count.facility_id, "medicine_id": count.medicine_id,
-            "iri": iri, "lane": lane, "risk_score": risk,
-            "feature_explanations": explanation, "adjustment_written": bool(adjusted),
-        })
+        issues.append(
+            {
+                "id": count.id,
+                "facility_id": count.facility_id,
+                "medicine_id": count.medicine_id,
+                "iri": iri,
+                "lane": lane,
+                "risk_score": risk,
+                "feature_explanations": explanation,
+                "adjustment_written": bool(adjusted),
+            }
+        )
     db.commit()
-    return {"as_of": today, "count_now": [i for i in issues if i["lane"] == "count_now"],
-            "quick_verify": [i for i in issues if i["lane"] == "quick_verify"],
-            "auto_adjust": [i for i in issues if i["lane"] == "auto_adjust"], "issues": issues}
+    return {
+        "as_of": today,
+        "count_now": [i for i in issues if i["lane"] == "count_now"],
+        "quick_verify": [i for i in issues if i["lane"] == "quick_verify"],
+        "auto_adjust": [i for i in issues if i["lane"] == "auto_adjust"],
+        "issues": issues,
+    }
 
 
 def _poisson_tail_mean(lam: float, lower_bound: int) -> float:
@@ -86,7 +137,7 @@ def _poisson_tail_mean(lam: float, lower_bound: int) -> float:
         return lam
     lam = max(lam, 1e-8)
     probs = [exp(-lam)]
-    upper = max(lower_bound + 30, int(lam + 12 * lam ** 0.5 + 20))
+    upper = max(lower_bound + 30, int(lam + 12 * lam**0.5 + 20))
     for k in range(1, upper + 1):
         probs.append(probs[-1] * lam / k)
     tail = sum(probs[lower_bound:])
@@ -95,18 +146,25 @@ def _poisson_tail_mean(lam: float, lower_bound: int) -> float:
     return sum(k * probs[k] for k in range(lower_bound, upper + 1)) / tail
 
 
-def recover_demand(events: list[models.StockEvent], *, intermittent: bool,
-                   outbreak_dates: set[date] | None = None) -> dict[date, float]:
+def recover_demand(
+    events: list[models.StockEvent], *, intermittent: bool, outbreak_dates: set[date] | None = None
+) -> dict[date, float]:
     """Recover lost demand on censored/rationed dates while preserving outbreak observations."""
     outbreak_dates = outbreak_dates or set()
     grouped: dict[date, list[models.StockEvent]] = defaultdict(list)
     for event in events:
         grouped[event.effective_date].append(event)
-    observed = {day: sum(abs(e.qty_units) for e in rows if e.event_type in {"dispense", "consumption"})
-                for day, rows in grouped.items()}
-    censored = {day for day, rows in grouped.items() if any(e.is_zero_stock or e.is_rationed for e in rows)}
+    observed = {
+        day: sum(abs(e.qty_units) for e in rows if e.event_type in {"dispense", "consumption"})
+        for day, rows in grouped.items()
+    }
+    censored = {
+        day for day, rows in grouped.items() if any(e.is_zero_stock or e.is_rationed for e in rows)
+    }
     # Outbreak values are treated as uncensored anchors, never passed through the smoother.
-    anchors = [value for day, value in observed.items() if day not in censored or day in outbreak_dates]
+    anchors = [
+        value for day, value in observed.items() if day not in censored or day in outbreak_dates
+    ]
     baseline = sum(anchors) / len(anchors) if anchors else 0.0
     if intermittent:
         positives = [v for v in anchors if v > 0]
@@ -125,11 +183,15 @@ def recover_demand(events: list[models.StockEvent], *, intermittent: bool,
     recovered = dict(observed)
     for day in censored - outbreak_dates:
         if intermittent:
-            recovered[day] = max(observed.get(day, 0), _poisson_tail_mean(baseline, max(1, observed.get(day, 0))))
+            recovered[day] = max(
+                observed.get(day, 0), _poisson_tail_mean(baseline, max(1, observed.get(day, 0)))
+            )
         else:
             # Tobit conditional mean for a lower-truncated normal demand distribution.
             sigma = (variance(anchors) ** 0.5) if len(anchors) > 1 else 0.0
-            lower = max(1 if any(e.is_zero_stock for e in grouped[day]) else 0, observed.get(day, 0))
+            lower = max(
+                1 if any(e.is_zero_stock for e in grouped[day]) else 0, observed.get(day, 0)
+            )
             if sigma <= 1e-9:
                 estimate = max(float(lower), baseline)
             else:
@@ -141,16 +203,23 @@ def recover_demand(events: list[models.StockEvent], *, intermittent: bool,
     return recovered
 
 
-def substitute_adjusted_shortage(db: Session, facility_id: int, medicine_id: int,
-                                 demand_units: float, *,
-                                 stock_map: dict[tuple[int, int], models.Stock] | None = None,
-                                 substitutes_by_medicine: dict[int, list[models.ATCSubstitute]] | None = None,
-                                 medicine_by_id: dict[int, models.Medicine] | None = None) -> float:
+def substitute_adjusted_shortage(
+    db: Session,
+    facility_id: int,
+    medicine_id: int,
+    demand_units: float,
+    *,
+    stock_map: dict[tuple[int, int], models.Stock] | None = None,
+    substitutes_by_medicine: dict[int, list[models.ATCSubstitute]] | None = None,
+    medicine_by_id: dict[int, models.Medicine] | None = None,
+) -> float:
     """Subtract available, clinically-equivalent substitute stock from gross shortage."""
     stock = (
         stock_map.get((facility_id, medicine_id))
         if stock_map is not None
-        else db.query(models.Stock).filter_by(facility_id=facility_id, medicine_id=medicine_id).first()
+        else db.query(models.Stock)
+        .filter_by(facility_id=facility_id, medicine_id=medicine_id)
+        .first()
     )
     own = stock.on_hand if stock else 0
     shortage = max(0.0, demand_units - own)
@@ -165,9 +234,12 @@ def substitute_adjusted_shortage(db: Session, facility_id: int, medicine_id: int
         sub_stock = (
             stock_map.get((facility_id, link.substitute_medicine_id))
             if stock_map is not None
-            else db.query(models.Stock).filter_by(
-                facility_id=facility_id, medicine_id=link.substitute_medicine_id,
-            ).first()
+            else db.query(models.Stock)
+            .filter_by(
+                facility_id=facility_id,
+                medicine_id=link.substitute_medicine_id,
+            )
+            .first()
         )
         sub_medicine = (
             medicine_by_id.get(link.substitute_medicine_id)

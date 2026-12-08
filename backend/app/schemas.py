@@ -1,7 +1,9 @@
 """Pydantic v2 schemas for API contracts."""
+
 from datetime import date, datetime
-from typing import Literal, Optional, List
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ---- Users / RBAC ----

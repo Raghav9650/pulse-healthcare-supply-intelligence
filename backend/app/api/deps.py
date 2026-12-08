@@ -1,6 +1,7 @@
 """API dependencies: DB session and authenticated current user."""
-from functools import lru_cache
+
 import os
+from functools import lru_cache
 
 import httpx
 import jwt
@@ -59,15 +60,26 @@ def _verify_shared_secret_token(token: str, supabase_url: str) -> dict[str, str]
     if response.status_code in {401, 403}:
         raise _auth_error()
     if response.status_code >= 500:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase Auth is unavailable")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase Auth is unavailable"
+        )
     if response.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase Auth returned an unexpected response")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase Auth returned an unexpected response",
+        )
     try:
         user = response.json()
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase Auth returned invalid data") from exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase Auth returned invalid data",
+        ) from exc
     if not isinstance(user, dict):
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase Auth returned invalid data")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase Auth returned invalid data",
+        )
     return _identity(user.get("id"), user.get("app_metadata"))
 
 
@@ -98,7 +110,10 @@ def _verify_supabase_token(token: str) -> dict[str, str]:
             options={"require": ["exp", "sub", "iss", "aud"]},
         )
     except PyJWKClientConnectionError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Supabase signing keys are unavailable") from exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase signing keys are unavailable",
+        ) from exc
     except (jwt.PyJWTError, PyJWKClientError) as exc:
         raise _auth_error() from exc
     return _identity(claims.get("sub"), claims.get("app_metadata"))
@@ -124,15 +139,21 @@ def get_current_user(request: Request) -> dict[str, str]:
     user_id = (request.headers.get("X-User-Id") or "").strip()
     user_role = (request.headers.get("X-User-Role") or "").strip()
     if not user_id or not user_role:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User identity is required")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User identity is required"
+        )
     if len(user_id) > 120 or user_role not in _ALLOWED_DEMO_ROLES:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid demo identity or role")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Invalid demo identity or role"
+        )
     return {"id": user_id, "role": user_role}
 
 
 def get_db_session(db: Session = Depends(get_db)) -> Session:
+    """Expose the request-scoped database session to route handlers."""
     return db
 
 
 def get_current_user_dep(request: Request) -> dict[str, str]:
+    """Resolve the verified identity for authenticated route handlers."""
     return get_current_user(request)

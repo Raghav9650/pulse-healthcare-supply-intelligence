@@ -1,4 +1,5 @@
 """Deterministic multi-regime demand forecasting and 14-day FEFO waste simulation."""
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -14,7 +15,9 @@ from .contracts import ForecasterRequest, ForecasterResponse, ForecasterSeries, 
 from .integrity import recover_demand, substitute_adjusted_shortage
 
 
-def _surveillance_outbreak_dates(rows: list[models.Surveillance], today: date) -> tuple[set[date], int]:
+def _surveillance_outbreak_dates(
+    rows: list[models.Surveillance], today: date
+) -> tuple[set[date], int]:
     rows = [row for row in rows if today - timedelta(days=60) <= row.date <= today]
     counts = [row.case_count for row in rows]
     baseline = median(counts[:-7] or counts) if counts else 0
@@ -56,9 +59,14 @@ def _tsb_rate(daily_values: list[float]) -> float:
 
 
 def _fefo_waste(batches: list[models.Batch], daily_forecast: float, today: date) -> int:
-    inventory = [[row.expiry_date.date(), max(0, row.qty_units if row.qty_units is not None else row.quantity)]
-                 for row in sorted(batches, key=lambda b: (b.expiry_date, b.id))
-                 if not row.is_expired and row.expiry_date.date() >= today]
+    inventory = [
+        [
+            row.expiry_date.date(),
+            max(0, row.qty_units if row.qty_units is not None else row.quantity),
+        ]
+        for row in sorted(batches, key=lambda b: (b.expiry_date, b.id))
+        if not row.is_expired and row.expiry_date.date() >= today
+    ]
     waste = 0
     for day_offset in range(14):
         day = today + timedelta(days=day_offset)
@@ -102,12 +110,17 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
     stock_rows = db.query(models.Stock).all()
     stock_map = {(stock.facility_id, stock.medicine_id): stock for stock in stock_rows}
     events_by_pair: dict[tuple[int, int], list[models.StockEvent]] = defaultdict(list)
-    events = (db.query(models.StockEvent).filter(
-        models.StockEvent.facility_id.in_(facility_ids),
-        models.StockEvent.medicine_id.in_(medicine_ids),
-        models.StockEvent.effective_date >= start,
-        models.StockEvent.effective_date <= today,
-    ).order_by(models.StockEvent.effective_date, models.StockEvent.id).all())
+    events = (
+        db.query(models.StockEvent)
+        .filter(
+            models.StockEvent.facility_id.in_(facility_ids),
+            models.StockEvent.medicine_id.in_(medicine_ids),
+            models.StockEvent.effective_date >= start,
+            models.StockEvent.effective_date <= today,
+        )
+        .order_by(models.StockEvent.effective_date, models.StockEvent.id)
+        .all()
+    )
     for event in events:
         events_by_pair[(event.facility_id, event.medicine_id)].append(event)
 
@@ -117,10 +130,16 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
 
     district_ids = {facility.district_id for facility in facilities if facility.district_id}
     surveillance_by_district: dict[str, list[models.Surveillance]] = defaultdict(list)
-    surveillance_rows = (db.query(models.Surveillance)
-                         .filter(models.Surveillance.district_id.in_(district_ids))
-                         .order_by(models.Surveillance.date)
-                         .all()) if district_ids else []
+    surveillance_rows = (
+        (
+            db.query(models.Surveillance)
+            .filter(models.Surveillance.district_id.in_(district_ids))
+            .order_by(models.Surveillance.date)
+            .all()
+        )
+        if district_ids
+        else []
+    )
     for row in surveillance_rows:
         surveillance_by_district[row.district_id].append(row)
 
@@ -133,9 +152,15 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
 
     medicine_by_id = {medicine.id: medicine for medicine in all_medicines}
     substitutes_by_medicine: dict[int, list[models.ATCSubstitute]] = defaultdict(list)
-    substitutes = (db.query(models.ATCSubstitute)
-                   .filter(models.ATCSubstitute.medicine_id.in_(medicine_ids))
-                   .all()) if medicine_ids else []
+    substitutes = (
+        (
+            db.query(models.ATCSubstitute)
+            .filter(models.ATCSubstitute.medicine_id.in_(medicine_ids))
+            .all()
+        )
+        if medicine_ids
+        else []
+    )
     for link in substitutes:
         substitutes_by_medicine[link.medicine_id].append(link)
 
@@ -151,9 +176,14 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
             if stock is None:
                 continue
             pair_events = events_by_pair.get((facility.id, medicine.id), [])
-            outbreak_dates, latest_cases = outbreak_by_district.get(facility.district_id or "", (set(), 0))
-            demand = recover_demand(pair_events, intermittent=(medicine.ven_tier or "").lower() == "n",
-                                    outbreak_dates=outbreak_dates)
+            outbreak_dates, latest_cases = outbreak_by_district.get(
+                facility.district_id or "", (set(), 0)
+            )
+            demand = recover_demand(
+                pair_events,
+                intermittent=(medicine.ven_tier or "").lower() == "n",
+                outbreak_dates=outbreak_dates,
+            )
             zero_stock_days = {event.effective_date for event in pair_events if event.is_zero_stock}
             daily_history = [
                 (start + timedelta(days=offset), demand.get(start + timedelta(days=offset), 0.0))
@@ -166,7 +196,11 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
             intermittent_rate = len(positive) / max(1, len(daily_history))
             adi = len(daily_history) / max(1, len(positive))
             avg_positive = mean(positive) if positive else 0.0
-            cv2 = variance(positive) / (avg_positive * avg_positive) if len(positive) > 1 and avg_positive else 0.0
+            cv2 = (
+                variance(positive) / (avg_positive * avg_positive)
+                if len(positive) > 1 and avg_positive
+                else 0.0
+            )
             sparse = history_days < 30
             peers = [
                 daily_use
@@ -180,17 +214,22 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
                 model_name = "district_prior"
             elif intermittent_rate < 0.45 or adi >= 1.32:
                 recent = [value for day, value in daily_history if day > today - timedelta(days=30)]
-                earlier = [value for day, value in daily_history if day <= today - timedelta(days=30)]
+                earlier = [
+                    value for day, value in daily_history if day <= today - timedelta(days=30)
+                ]
                 recent_rate = sum(value > 0 for value in recent) / max(1, len(recent))
                 earlier_rate = sum(value > 0 for value in earlier) / max(1, len(earlier))
                 declining = len(earlier) >= 10 and recent_rate < earlier_rate
                 baseline = (
                     _tsb_rate([value for _, value in daily_history])
-                    if declining else _croston_rate(daily_history)
+                    if declining
+                    else _croston_rate(daily_history)
                 )
                 model_name = "intermittent_tsb" if declining else "intermittent_croston"
             else:
-                baseline = mean(value for _, value in daily_history) if daily_history else stock.daily_use
+                baseline = (
+                    mean(value for _, value in daily_history) if daily_history else stock.daily_use
+                )
                 model_name = "smooth"
             if not positive and not sparse:
                 baseline = stock.daily_use
@@ -198,42 +237,75 @@ def generate_forecast(db: Session, request: ForecasterRequest) -> ForecasterResp
             unadjusted_baseline = baseline
             if latest_cases:
                 district_rows = surveillance_by_district.get(facility.district_id or "", [])
-                district_mean = mean([row.case_count for row in district_rows[-31:]]) if district_rows else latest_cases
+                district_mean = (
+                    mean([row.case_count for row in district_rows[-31:]])
+                    if district_rows
+                    else latest_cases
+                )
                 if latest_cases > district_mean * 1.5:
                     baseline *= min(1.25, 1 + 0.1 * (latest_cases / max(district_mean, 1) - 1))
-            forecast_distribution_scale = baseline / unadjusted_baseline if unadjusted_baseline else 1.0
+            forecast_distribution_scale = (
+                baseline / unadjusted_baseline if unadjusted_baseline else 1.0
+            )
             net_need = substitute_adjusted_shortage(
-                db, facility.id, medicine.id, baseline * request.horizon_days,
-                stock_map=stock_map, substitutes_by_medicine=substitutes_by_medicine,
+                db,
+                facility.id,
+                medicine.id,
+                baseline * request.horizon_days,
+                stock_map=stock_map,
+                substitutes_by_medicine=substitutes_by_medicine,
                 medicine_by_id=medicine_by_id,
             )
-            adjustment = max(0.5, min(1.0, net_need / max(baseline * request.horizon_days, 1))) if baseline else 1.0
+            adjustment = (
+                max(0.5, min(1.0, net_need / max(baseline * request.horizon_days, 1)))
+                if baseline
+                else 1.0
+            )
             baseline *= adjustment
-            samples = ([peer_use for peer_use in peers] if sparse and peers
-                       else [value * forecast_distribution_scale for _, value in daily_history])
+            samples = (
+                [peer_use for peer_use in peers]
+                if sparse and peers
+                else [value * forecast_distribution_scale for _, value in daily_history]
+            )
             if sparse and not peers:
                 samples = [baseline]
             if not samples:
                 samples = [baseline]
             points = []
             for day_offset in range(1, request.horizon_days + 1):
-                points.append(ForecastQuantile(
-                    period=today + timedelta(days=day_offset),
-                    p10=_empirical_quantile(samples, 0.10),
-                    p50=_empirical_quantile(samples, 0.50),
-                    p90=_empirical_quantile(samples, 0.90),
-                    p99=_empirical_quantile(samples, 0.99),
-                ))
+                points.append(
+                    ForecastQuantile(
+                        period=today + timedelta(days=day_offset),
+                        p10=_empirical_quantile(samples, 0.10),
+                        p50=_empirical_quantile(samples, 0.50),
+                        p90=_empirical_quantile(samples, 0.90),
+                        p99=_empirical_quantile(samples, 0.99),
+                    )
+                )
             facility_batches = batches_by_pair.get((facility.id, medicine.id), [])
-            results.append(ForecasterSeries(
-                medicine_id=medicine.id, medicine_code=medicine.code, facility_id=facility.id,
-                facility_code=facility.facility_code, model=model_name, adi=round(adi, 3),
-                cv2=round(cv2, 3), history_days=history_days, sparse_history=sparse,
-                points=points, fefo_waste_units_14d=_fefo_waste(facility_batches, baseline, today),
-                surveillance_lag7=latest_cases,
-            ))
-    return ForecasterResponse(generated_at=datetime.now(timezone.utc), horizon_days=request.horizon_days,
-                              fallback_used=False, fallback_source="model", series=results)
+            results.append(
+                ForecasterSeries(
+                    medicine_id=medicine.id,
+                    medicine_code=medicine.code,
+                    facility_id=facility.id,
+                    facility_code=facility.facility_code,
+                    model=model_name,
+                    adi=round(adi, 3),
+                    cv2=round(cv2, 3),
+                    history_days=history_days,
+                    sparse_history=sparse,
+                    points=points,
+                    fefo_waste_units_14d=_fefo_waste(facility_batches, baseline, today),
+                    surveillance_lag7=latest_cases,
+                )
+            )
+    return ForecasterResponse(
+        generated_at=datetime.now(timezone.utc),
+        horizon_days=request.horizon_days,
+        fallback_used=False,
+        fallback_source="model",
+        series=results,
+    )
 
 
 def deterministic_fallback(db: Session, request: ForecasterRequest) -> ForecasterResponse:
@@ -248,17 +320,45 @@ def deterministic_fallback(db: Session, request: ForecasterRequest) -> Forecaste
     results = []
     for facility in facilities:
         for medicine in medicines:
-            stock = db.query(models.Stock).filter_by(facility_id=facility.id, medicine_id=medicine.id).first()
+            stock = (
+                db.query(models.Stock)
+                .filter_by(facility_id=facility.id, medicine_id=medicine.id)
+                .first()
+            )
             if not stock:
                 continue
             amc = calculate_amc(db, facility.id, medicine.id, today) / 30
             daily = amc if amc > 0 else stock.daily_use
-            points = [ForecastQuantile(period=today + timedelta(days=d), p10=max(0, round(daily * 0.8)),
-                                       p50=max(0, round(daily)), p90=max(0, round(daily * 1.2)),
-                                       p99=max(0, round(daily * 1.5))) for d in range(1, request.horizon_days + 1)]
-            results.append(ForecasterSeries(medicine_id=medicine.id, medicine_code=medicine.code,
-                facility_id=facility.id, facility_code=facility.facility_code, model="amc_fallback",
-                adi=0, cv2=0, history_days=0, sparse_history=True, points=points,
-                fefo_waste_units_14d=0, surveillance_lag7=0))
-    return ForecasterResponse(generated_at=datetime.now(timezone.utc), horizon_days=request.horizon_days,
-                              fallback_used=True, fallback_source="amc", series=results)
+            points = [
+                ForecastQuantile(
+                    period=today + timedelta(days=d),
+                    p10=max(0, round(daily * 0.8)),
+                    p50=max(0, round(daily)),
+                    p90=max(0, round(daily * 1.2)),
+                    p99=max(0, round(daily * 1.5)),
+                )
+                for d in range(1, request.horizon_days + 1)
+            ]
+            results.append(
+                ForecasterSeries(
+                    medicine_id=medicine.id,
+                    medicine_code=medicine.code,
+                    facility_id=facility.id,
+                    facility_code=facility.facility_code,
+                    model="amc_fallback",
+                    adi=0,
+                    cv2=0,
+                    history_days=0,
+                    sparse_history=True,
+                    points=points,
+                    fefo_waste_units_14d=0,
+                    surveillance_lag7=0,
+                )
+            )
+    return ForecasterResponse(
+        generated_at=datetime.now(timezone.utc),
+        horizon_days=request.horizon_days,
+        fallback_used=True,
+        fallback_source="amc",
+        series=results,
+    )

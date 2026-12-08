@@ -1,6 +1,8 @@
 """Strict Pydantic v2 contracts shared across backend layers."""
+
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Positive = Annotated[int, Field(ge=0)]
@@ -175,6 +177,18 @@ class TransferApprovalRequest(Contract):
     reason_code: str = Field(min_length=2, max_length=80)
 
 
+class TransferApprovalResponse(Contract):
+    transfer_id: str
+    status: Literal["approved"]
+    donor_credit: float
+
+
+class PolicyOverrideResponse(Contract):
+    transfer_id: str
+    status: Literal["awaiting_second_approval", "approved"]
+    approvals: Literal[1, 2]
+
+
 class OverridePolicyRequest(TransferApprovalRequest):
     transfer_id: str = Field(min_length=1, max_length=100)
 
@@ -229,7 +243,9 @@ class ForecasterSeries(Contract):
     medicine_code: str
     facility_id: int
     facility_code: str
-    model: Literal["smooth", "intermittent_croston", "intermittent_tsb", "district_prior", "amc_fallback"]
+    model: Literal[
+        "smooth", "intermittent_croston", "intermittent_tsb", "district_prior", "amc_fallback"
+    ]
     adi: float
     cv2: float
     history_days: int
@@ -256,22 +272,73 @@ class ChaosReplayRequest(Contract):
     demand_surge_percent: int = Field(default=20, ge=0, le=100)
 
 
+class ReplayPeriod(Contract):
+    start: date
+    end: date
+
+
+class ReplayScenarioParameters(Contract):
+    route_capacity_reduction: int
+    demand_surge_percent: int
+
+
+class ReplayForecastSummary(Contract):
+    endpoint: str
+    timeout_fallback_used: bool
+    fallback_source: Literal["model", "cache", "amc"]
+    series_count: int
+
+
+class ReplayStrategyMetrics(Contract):
+    stockout_days_by_ven: dict[str, int]
+    service_level_by_day: list[float]
+    expiry_waste_units: int
+    whole_pack_transfers: int
+    emergency_procurements: int
+
+
+class ReplayBenchmark(Contract):
+    policy: ReplayStrategyMetrics
+    naive: ReplayStrategyMetrics
+    stockout_days_avoided_by_ven: dict[str, int]
+
+
+class AlertDispositionCounts(Contract):
+    generated: int
+    acknowledged: int
+    resolved: int
+    open: int
+    dismissed: int
+
+
+class ReplayAuditCompleteness(Contract):
+    expected: int
+    recorded: int
+    percent: float
+
+
+class ReplayPolicyBreaches(Contract):
+    total: int
+    approved: int
+    unapproved: int
+
+
 class ChaosReplayResponse(Contract):
     schema_version: str
     run_id: str
     seed: int
     horizon_days: int
     generated_at: datetime
-    period: dict[str, date]
-    scenario: str
-    scenario_parameters: dict[str, int]
+    period: ReplayPeriod
+    scenario: Literal["monsoon", "supplier_delay", "demand_surge", "cold_chain_loss"]
+    scenario_parameters: ReplayScenarioParameters
     scenario_injections: list[str]
-    forecast: dict[str, Any]
-    benchmark: dict[str, Any]
+    forecast: ReplayForecastSummary
+    benchmark: ReplayBenchmark
     expiry_waste_prevented_units: int
-    alert_disposition_funnel: dict[str, Any]
-    audit_log_completeness: dict[str, Any]
-    policy_breaches: dict[str, int]
+    alert_disposition_funnel: dict[str, AlertDispositionCounts]
+    audit_log_completeness: ReplayAuditCompleteness
+    policy_breaches: ReplayPolicyBreaches
     random_seed_reproducibility: str
     artifacts: dict[str, str]
     markdown_report: str

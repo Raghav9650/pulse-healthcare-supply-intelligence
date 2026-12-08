@@ -3,11 +3,15 @@
 SQLite by default for zero-setup local execution; PostgreSQL compatible
 via DATABASE_URL environment variable.
 """
+
 import os
+
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.orm import declarative_base, sessionmaker
+
 
 def normalize_database_url(database_url: str | None) -> str:
+    """Normalize supported PostgreSQL URLs and default to local SQLite."""
     if database_url is None:
         return "sqlite:///./app.db"
     if database_url.startswith("postgres://"):
@@ -22,11 +26,11 @@ DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL"))
 is_sqlite = DATABASE_URL.startswith("sqlite:")
 connect_args = {"check_same_thread": False, "timeout": 30} if is_sqlite else {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args,
-                       pool_pre_ping=not is_sqlite)
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=not is_sqlite)
 
 
 if is_sqlite:
+
     @event.listens_for(engine, "connect")
     def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
         """Enable WAL and enforce foreign keys for every pooled SQLite connection."""
@@ -40,6 +44,7 @@ if is_sqlite:
         finally:
             cursor.close()
 
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -50,29 +55,44 @@ def upgrade_sqlite_schema() -> None:
         return
     additions = {
         "facilities": {
-            "district_id": "VARCHAR", "cold_chain_capable": "BOOLEAN NOT NULL DEFAULT 0",
+            "district_id": "VARCHAR",
+            "cold_chain_capable": "BOOLEAN NOT NULL DEFAULT 0",
             "controlled_license": "BOOLEAN NOT NULL DEFAULT 0",
         },
         "medicines": {
-            "ven_tier": "VARCHAR", "pack_size": "INTEGER NOT NULL DEFAULT 12",
-            "unit_volume": "FLOAT NOT NULL DEFAULT 0", "cold_chain_required": "BOOLEAN NOT NULL DEFAULT 0",
-            "is_controlled": "BOOLEAN NOT NULL DEFAULT 0", "atc_code": "VARCHAR",
+            "ven_tier": "VARCHAR",
+            "pack_size": "INTEGER NOT NULL DEFAULT 12",
+            "unit_volume": "FLOAT NOT NULL DEFAULT 0",
+            "cold_chain_required": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_controlled": "BOOLEAN NOT NULL DEFAULT 0",
+            "atc_code": "VARCHAR",
         },
         "batches": {"batch_id": "VARCHAR", "receipt_date": "DATE", "qty_units": "INTEGER"},
         "transfers": {"batch_id": "VARCHAR", "received_at": "DATETIME"},
         "alerts": {
-            "tier": "VARCHAR NOT NULL DEFAULT 'passive'", "status": "VARCHAR NOT NULL DEFAULT 'open'",
-            "disposition": "TEXT", "disposition_status": "VARCHAR(24) NOT NULL DEFAULT 'open'",
+            "tier": "VARCHAR NOT NULL DEFAULT 'passive'",
+            "status": "VARCHAR NOT NULL DEFAULT 'open'",
+            "disposition": "TEXT",
+            "disposition_status": "VARCHAR(24) NOT NULL DEFAULT 'open'",
             "acknowledged_by": "VARCHAR(120)",
         },
-        "atc_substitutes": {"conversion_ratio": "FLOAT NOT NULL DEFAULT 1.0", "clinical_notes": "TEXT"},
+        "atc_substitutes": {
+            "conversion_ratio": "FLOAT NOT NULL DEFAULT 1.0",
+            "clinical_notes": "TEXT",
+        },
         "credit_ledger": {
-            "entry_type": "VARCHAR(40) NOT NULL DEFAULT 'credit'", "balance_after": "FLOAT NOT NULL DEFAULT 0",
-            "reason": "TEXT NOT NULL DEFAULT ''", "ref_id": "VARCHAR(160)",
+            "entry_type": "VARCHAR(40) NOT NULL DEFAULT 'credit'",
+            "balance_after": "FLOAT NOT NULL DEFAULT 0",
+            "reason": "TEXT NOT NULL DEFAULT ''",
+            "ref_id": "VARCHAR(160)",
         },
         "audit_logs": {
-            "actor_id": "VARCHAR(120)", "actor_role": "VARCHAR(40)", "action": "VARCHAR(100)",
-            "target_type": "VARCHAR(80)", "target_id": "VARCHAR(160)", "reason_code": "VARCHAR(80)",
+            "actor_id": "VARCHAR(120)",
+            "actor_role": "VARCHAR(40)",
+            "action": "VARCHAR(100)",
+            "target_type": "VARCHAR(80)",
+            "target_id": "VARCHAR(160)",
+            "reason_code": "VARCHAR(80)",
             "payload_json": "TEXT",
         },
     }
@@ -83,8 +103,12 @@ def upgrade_sqlite_schema() -> None:
                 continue
             for name, definition in columns.items():
                 if name not in present:
-                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
-        atc_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(atc_substitutes)")}
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {definition}"
+                    )
+        atc_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(atc_substitutes)")
+        }
         if "equivalence_ratio" in atc_columns and "conversion_ratio" in atc_columns:
             connection.exec_driver_sql(
                 "UPDATE atc_substitutes SET conversion_ratio = equivalence_ratio "
@@ -95,7 +119,9 @@ def upgrade_sqlite_schema() -> None:
             connection.exec_driver_sql(
                 "UPDATE alerts SET disposition_status = status WHERE status IS NOT NULL"
             )
-        audit_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_logs)")}
+        audit_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_logs)")
+        }
         if {"event_type", "action"}.issubset(audit_columns):
             connection.exec_driver_sql(
                 "UPDATE audit_logs SET action = event_type WHERE action IS NULL"
@@ -108,12 +134,20 @@ def upgrade_sqlite_schema() -> None:
             connection.exec_driver_sql(
                 "UPDATE audit_logs SET actor_role = user_role WHERE actor_role IS NULL"
             )
-        tables = {row[0] for row in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = {
+            row[0]
+            for row in connection.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
         if "batches" in tables:
-            connection.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_batches_batch_id ON batches(batch_id)")
+            connection.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_batches_batch_id ON batches(batch_id)"
+            )
 
 
 def get_db():
+    """Yield a request-scoped session and always close it after use."""
     db = SessionLocal()
     try:
         yield db

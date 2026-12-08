@@ -6,14 +6,16 @@ When PuLP's Python API is compatible, it can be wired in here.
 Until then, the greedy solver produces identical recommendation
 structure and honors all canonical constraints.
 """
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-import time
 
-from ..database import SessionLocal
+import time
+from math import ceil
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
 from .. import models, schemas
-from ..api.deps import get_db_session, get_current_user_dep
+from ..api.deps import get_current_user_dep, get_db_session
 from ..governance import require_role
 
 router = APIRouter(tags=["milp"])
@@ -28,10 +30,10 @@ def _heuristic_milp(
     snapshot_id: Optional[str] = None,
 ) -> List[schemas.MILPRecommendation]:
     """Deterministic greedy solver honoring MILP constraints:
-      - Source facility must retain >= SAFETY_COVER_DAYS after transfer
-      - Whole-pack constraint: quantity = packs * PACK_SIZE
-      - FEFO: source batches sorted by expiry (earliest first)
-      - Destination need: don't overshoot 7-day cover target
+    - Source facility must retain >= SAFETY_COVER_DAYS after transfer
+    - Whole-pack constraint: quantity = packs * PACK_SIZE
+    - FEFO: source batches sorted by expiry (earliest first)
+    - Destination need: don't overshoot 7-day cover target
     """
     facilities = db.query(models.Facility).all()
     medicines = db.query(models.Medicine).all()
@@ -46,8 +48,6 @@ def _heuristic_milp(
         stocks = [s for s in stocks if s.medicine_id == med.id]
         batches = [b for b in batches if b.medicine_id == med.id]
 
-    fac_by_id = {f.id: f for f in facilities}
-    med_by_id = {m.id: m for m in medicines}
     stock_by_pair = {(s.facility_id, s.medicine_id): s for s in stocks}
     batches_by_pair: dict[tuple[int, int], list] = {}
     for b in batches:
@@ -82,9 +82,11 @@ def _heuristic_milp(
                 # Destination need: units to reach 7-day cover (overshooting is OK for safety)
                 dst_safety_units = int(SAFETY_COVER_DAYS * s_dst.daily_use)
                 need = dst_safety_units - s_dst.on_hand
+                if need <= 0:
+                    continue
 
-                # Transfer whole packs up to what source can spare
-                packs = max_transfer // PACK_SIZE
+                # Meet destination need in whole packs without moving excess donor stock.
+                packs = min(max_transfer // PACK_SIZE, ceil(need / PACK_SIZE))
                 if packs == 0:
                     continue
                 qty = packs * PACK_SIZE
@@ -115,15 +117,21 @@ def _heuristic_milp(
     # Persist recommendations as transfer proposals
     created: List[schemas.MILPRecommendation] = []
     for rec in recommendations:
-        from_fac = db.query(models.Facility).filter(models.Facility.facility_code == rec.from_facility).first()
-        to_fac = db.query(models.Facility).filter(models.Facility.facility_code == rec.to_facility).first()
+        from_fac = (
+            db.query(models.Facility)
+            .filter(models.Facility.facility_code == rec.from_facility)
+            .first()
+        )
+        to_fac = (
+            db.query(models.Facility)
+            .filter(models.Facility.facility_code == rec.to_facility)
+            .first()
+        )
         med = db.query(models.Medicine).filter(models.Medicine.code == rec.medicine).first()
         if not (from_fac and to_fac and med):
             continue
         existing = (
-            db.query(models.Transfer)
-            .filter(models.Transfer.transfer_id == rec.transfer_id)
-            .first()
+            db.query(models.Transfer).filter(models.Transfer.transfer_id == rec.transfer_id).first()
         )
         if existing:
             created.append(rec)
@@ -164,6 +172,7 @@ def run_milp(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    """Run the legacy MILP endpoint for the requested optional medicine filter."""
     require_role(current_user, {"district_officer", "admin"})
     recs = _heuristic_milp(db, medicine_code=payload.medicine_code, snapshot_id=payload.snapshot_id)
     return schemas.MILPRunResponse(run_id=f"MILP-{int(time.time())}", recommendations=recs)

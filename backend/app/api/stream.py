@@ -1,4 +1,5 @@
 """Server-sent network updates for browser clients."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,14 +24,20 @@ def _sse(event: str, payload: dict, event_id: str) -> str:
 
 @router.get("/stream/updates")
 def updates(
-    once: bool = Query(default=False, description="Send one snapshot and close; useful for clients and tests."),
+    once: bool = Query(
+        default=False, description="Send one snapshot and close; useful for clients and tests."
+    ),
     poll_seconds: float = Query(default=2.0, ge=0.25, le=30.0),
     _user: dict = Depends(get_current_user_dep),
 ):
+    """Stream cursor-based stock and audit updates to an authenticated client."""
+
     async def events() -> AsyncIterator[str]:
         def read_update(audit_after: int, stock_event_after: int) -> dict[str, Any]:
             with SessionLocal() as db:
-                return latest_update(db, audit_after=audit_after, stock_event_after=stock_event_after)
+                return latest_update(
+                    db, audit_after=audit_after, stock_event_after=stock_event_after
+                )
 
         cursor = {"audit_id": 0, "stock_event_id": 0}
         first = await run_in_threadpool(read_update, cursor["audit_id"], cursor["stock_event_id"])
@@ -40,7 +47,9 @@ def updates(
             return
         while True:
             await asyncio.sleep(poll_seconds)
-            update = await run_in_threadpool(read_update, cursor["audit_id"], cursor["stock_event_id"])
+            update = await run_in_threadpool(
+                read_update, cursor["audit_id"], cursor["stock_event_id"]
+            )
             next_cursor = update["cursor"]
             if next_cursor != cursor:
                 cursor = next_cursor
@@ -48,8 +57,12 @@ def updates(
             else:
                 yield ": keepalive\n\n"
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={
-        "Cache-Control": "no-cache, no-transform",
-        "X-Accel-Buffering": "no",
-        "Connection": "keep-alive",
-    })
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
