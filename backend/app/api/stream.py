@@ -1,15 +1,16 @@
 """Server-sent network updates for browser clients."""
 from __future__ import annotations
 
+import asyncio
 import json
-import time
-from typing import Iterator
+from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from ..api.deps import get_current_user_dep, get_db_session
+from ..api.deps import get_current_user_dep
+from ..database import SessionLocal
 from ..pipeline import latest_update
 
 router = APIRouter(tags=["stream"])
@@ -24,21 +25,22 @@ def _sse(event: str, payload: dict, event_id: str) -> str:
 def updates(
     once: bool = Query(default=False, description="Send one snapshot and close; useful for clients and tests."),
     poll_seconds: float = Query(default=2.0, ge=0.25, le=30.0),
-    db: Session = Depends(get_db_session),
     _user: dict = Depends(get_current_user_dep),
 ):
-    def events() -> Iterator[str]:
+    async def events() -> AsyncIterator[str]:
+        def read_update(audit_after: int, stock_event_after: int) -> dict[str, Any]:
+            with SessionLocal() as db:
+                return latest_update(db, audit_after=audit_after, stock_event_after=stock_event_after)
+
         cursor = {"audit_id": 0, "stock_event_id": 0}
-        first = latest_update(db, audit_after=cursor["audit_id"],
-                              stock_event_after=cursor["stock_event_id"])
+        first = await run_in_threadpool(read_update, cursor["audit_id"], cursor["stock_event_id"])
         cursor = first["cursor"]
         yield _sse("snapshot", first, f"{cursor['audit_id']}:{cursor['stock_event_id']}")
         if once:
             return
         while True:
-            time.sleep(poll_seconds)
-            update = latest_update(db, audit_after=cursor["audit_id"],
-                                   stock_event_after=cursor["stock_event_id"])
+            await asyncio.sleep(poll_seconds)
+            update = await run_in_threadpool(read_update, cursor["audit_id"], cursor["stock_event_id"])
             next_cursor = update["cursor"]
             if next_cursor != cursor:
                 cursor = next_cursor

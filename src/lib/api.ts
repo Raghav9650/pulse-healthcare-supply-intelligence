@@ -1,7 +1,8 @@
 /** Typed API boundary for the Last-Mile Healthcare Supply Intelligence backend.
- * Sends X-User-Id and X-User-Role headers on every call for RBAC audit logging.
- * Falls back gracefully when the backend is not reachable.
+ * Uses Supabase access tokens in production and simulated identity headers only in local demo mode.
  */
+import { getSupabaseClient, isDemoAuthEnabled } from "@/lib/supabase";
+
 export type UserRole = "pharmacist" | "district_officer" | "admin";
 export type ApiUser = { id: string; role: UserRole };
 
@@ -115,6 +116,7 @@ export interface WhyNotLog {
   reason_code: string; constraint: string; explanation: string; snapshot_id: string;
 }
 export interface OptimizerResult {
+  run_id: string;
   snapshot_id: string; milp_run_timestamp: string; horizon_days: number; solver: string;
   fallback_reason: string | null; objective_value: number | null;
   transfers: TransferProposal[];
@@ -141,8 +143,7 @@ export type CopilotAction = "query" | "what_if" | "approve_transfer" | "override
 export type CopilotQuery = {
   query: string;
   action?: CopilotAction;
-  snapshot_id: string;
-  milp_run_timestamp: string;
+  run_id: string;
   confirmed?: boolean;
   transfer_id?: string;
   reason_code?: string;
@@ -216,9 +217,28 @@ export const demoUsers: ApiUser[] = [
   { id: "user_admin_2", role: "admin" },
 ];
 
+async function authHeaders(user?: ApiUser): Promise<Headers> {
+  const headers = new Headers();
+  if (isDemoAuthEnabled) {
+    const effectiveUser = user ?? demoUsers[0];
+    headers.set("X-User-Id", effectiveUser.id);
+    headers.set("X-User-Role", effectiveUser.role);
+    return headers;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error("Sign-in is not configured. Set the Supabase URL and publishable key.");
+  const { data, error } = await client.auth.getSession();
+  if (error) throw new Error(`Could not read the sign-in session: ${error.message}`);
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error("Sign in to continue.");
+  headers.set("Authorization", `Bearer ${accessToken}`);
+  return headers;
+}
+
 export async function streamUpdates(user: ApiUser, signal: AbortSignal,
   onEvent: (event: "snapshot" | "update", payload: { snapshot_id?: string }) => void): Promise<void> {
-  const headers = new Headers({ "X-User-Id": user.id, "X-User-Role": user.role });
+  const headers = await authHeaders(user);
   const response = await fetch(`${API_BASE}/api/v1/stream/updates`, { headers, signal, cache: "no-store" });
   if (!response.ok || !response.body) throw new Error(`Stream connection failed (${response.status})`);
   const reader = response.body.getReader();
@@ -249,10 +269,9 @@ export async function apiRequest<T>(
   options: RequestInit & { user?: ApiUser } = {}
 ): Promise<T> {
   const { user, headers, ...init } = options;
-  const effectiveUser = user ?? demoUsers[0];
   const requestHeaders = new Headers(headers);
-  requestHeaders.set("X-User-Id", effectiveUser.id);
-  requestHeaders.set("X-User-Role", effectiveUser.role);
+  const credentials = await authHeaders(user);
+  credentials.forEach((value, key) => requestHeaders.set(key, value));
   if (init.body && !requestHeaders.has("Content-Type")) {
     requestHeaders.set("Content-Type", "application/json");
   }
@@ -295,16 +314,9 @@ export const api = {
   transfers: (user?: ApiUser) =>
     apiRequest<TransferRecord[]>("/api/v1/transfers", { user }),
 
-  createTransfer: (body: { from_facility_id: number; to_facility_id: number; medicine_id: number; quantity: number; packs?: number; objective_score?: number; reason?: string }, user?: ApiUser) =>
+  createTransfer: (body: { from_facility_id: number; to_facility_id: number; medicine_id: number; quantity: number; packs?: number; batch_id?: string | null; optimizer_run_id?: string; proposal_id?: string; objective_score?: number; reason?: string }, user?: ApiUser) =>
     apiRequest<TransferRecord>("/api/v1/transfers", {
       method: "POST",
-      body: JSON.stringify(body),
-      user,
-    }),
-
-  updateTransfer: (transferId: string, body: Partial<Pick<TransferRecord, "state" | "approved_by_1" | "approved_by_2" | "reason">>, user?: ApiUser) =>
-    apiRequest<TransferRecord>(`/api/v1/transfers/${encodeURIComponent(transferId)}`, {
-      method: "PATCH",
       body: JSON.stringify(body),
       user,
     }),
@@ -331,7 +343,7 @@ export const api = {
   // Canonical Part 1–4 endpoints
   health: (user?: ApiUser) => apiRequest<{ status: string }>("/health", { user }),
   streamUpdates,
-  optimizerSolve: (body: { current_date?: string; snapshot_id?: string }, user?: ApiUser) =>
+  optimizerSolve: (body: { current_date?: string }, user?: ApiUser) =>
     apiRequest<OptimizerResult>("/api/v1/optimizer/solve", { method: "POST", body: JSON.stringify(body), user }),
   forecasterRun: (body: { facility_id?: number; medicine_id?: number; horizon_days?: number; current_date?: string; timeout_seconds?: number }, user?: ApiUser) =>
     apiRequest<ForecasterResult>("/api/v1/forecaster/run", { method: "POST", body: JSON.stringify(body), user }),

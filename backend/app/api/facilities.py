@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..api.deps import get_db_session, get_current_user_dep
+from ..governance import require_role
 
 router = APIRouter(tags=["facilities"])
 
@@ -23,6 +24,7 @@ def create_facility(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    require_role(current_user, {"admin"})
     existing = (
         db.query(models.Facility)
         .filter(models.Facility.facility_code == payload.facility_code)

@@ -94,15 +94,21 @@ def test_cold_chain_license_and_route_caps_are_hard_constraints(db):
     assert "controlled_license" in reasons
 
 
-def test_optimizer_http_endpoint_returns_structured_plan(db):
+def test_optimizer_http_endpoint_returns_structured_plan(db, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "true")
+    monkeypatch.delenv("VERCEL", raising=False)
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
     app.dependency_overrides[get_db_session] = lambda: db
     with TestClient(app) as client:
-        response = client.post("/api/v1/optimizer/solve", json={"current_date": date.today().isoformat(),
-                                                                 "snapshot_id": "SNAP-HTTP"})
+        response = client.post("/api/v1/optimizer/solve", json={"current_date": date.today().isoformat()},
+                               headers={"X-User-Id": "district-1", "X-User-Role": "district_officer"})
     assert response.status_code == 200
     payload = response.json()
-    assert payload["snapshot_id"] == "SNAP-HTTP"
+    assert payload["snapshot_id"].startswith("SNAP-OPT-")
+    assert payload["run_id"].startswith("RUN-")
     assert payload["solver"] == "PuLP/HiGHS"
     assert isinstance(payload["why_not_log"], list)
+    persisted = db.query(models.OptimizerRun).filter_by(run_id=payload["run_id"]).one()
+    assert persisted.snapshot_id == payload["snapshot_id"]

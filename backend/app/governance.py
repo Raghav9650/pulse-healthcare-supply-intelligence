@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from math import ceil
 from typing import Any
 
@@ -77,9 +76,117 @@ def _grant_donor_credit(db: Session, transfer: models.Transfer) -> models.Credit
     return entry
 
 
-def _complete_approval(db: Session, transfer: models.Transfer) -> None:
+def _refresh_stock_metrics(stock: models.Stock) -> None:
+    stock.cover_days = stock.on_hand / stock.daily_use if stock.daily_use > 0 else 0
+    stock.status = "Critical" if stock.cover_days < 3 else "Watch" if stock.cover_days < 14 else "Healthy"
+
+
+def _commit_transfer_inventory(db: Session, transfer: models.Transfer) -> str:
+    if transfer.from_facility_id == transfer.to_facility_id:
+        raise HTTPException(status_code=409, detail="Source and destination facilities must differ")
+
+    medicine = db.get(models.Medicine, transfer.medicine_id)
+    if medicine is None:
+        raise HTTPException(status_code=409, detail="Transfer medicine no longer exists")
+    if medicine.pack_size <= 0 or transfer.quantity != transfer.packs * medicine.pack_size:
+        raise HTTPException(status_code=409, detail="Transfer quantity no longer matches its whole-pack quantity")
+
+    stocks = (db.query(models.Stock)
+              .filter(models.Stock.facility_id.in_([transfer.from_facility_id, transfer.to_facility_id]),
+                      models.Stock.medicine_id == transfer.medicine_id)
+              .order_by(models.Stock.facility_id)
+              .with_for_update()
+              .all())
+    stock_by_facility = {stock.facility_id: stock for stock in stocks}
+    donor_stock = stock_by_facility.get(transfer.from_facility_id)
+    recipient_stock = stock_by_facility.get(transfer.to_facility_id)
+    if donor_stock is None or recipient_stock is None:
+        raise HTTPException(status_code=409, detail="Both facilities need a stockcard for this medicine")
+    if donor_stock.on_hand < transfer.quantity:
+        raise HTTPException(status_code=409, detail="Donor stock is insufficient for this transfer")
+
+    now = models.utcnow()
+    batches_query = db.query(models.Batch).filter(
+        models.Batch.facility_id == transfer.from_facility_id,
+        models.Batch.medicine_id == transfer.medicine_id,
+        models.Batch.is_expired.is_(False),
+        models.Batch.expiry_date > now,
+    )
+    if transfer.batch_id:
+        batches_query = batches_query.filter(
+            (models.Batch.batch_id == transfer.batch_id)
+            | (models.Batch.batch_number == transfer.batch_id)
+        )
+    batches = (batches_query.order_by(models.Batch.expiry_date, models.Batch.id)
+               .with_for_update()
+               .all())
+    source_batch = next(
+        (batch for batch in batches
+         if (batch.qty_units if batch.qty_units is not None else batch.quantity) >= transfer.quantity),
+        None,
+    )
+    if source_batch is None:
+        raise HTTPException(status_code=409, detail="No eligible donor batch can cover this transfer")
+
+    source_quantity = source_batch.qty_units if source_batch.qty_units is not None else source_batch.quantity
+    source_batch.qty_units = source_quantity - transfer.quantity
+    source_batch.quantity = source_quantity - transfer.quantity
+    source_batch_id = source_batch.batch_id or source_batch.batch_number
+    transfer.batch_id = source_batch_id
+
+    destination_batch_id = f"XFER-{transfer.transfer_id}"
+    db.add(models.Batch(
+        facility_id=transfer.to_facility_id,
+        medicine_id=transfer.medicine_id,
+        batch_number=source_batch.batch_number,
+        batch_id=destination_batch_id,
+        receipt_date=now.date(),
+        qty_units=transfer.quantity,
+        quantity=transfer.quantity,
+        expiry_date=source_batch.expiry_date,
+        is_expired=False,
+    ))
+
+    donor_stock.on_hand -= transfer.quantity
+    recipient_stock.on_hand += transfer.quantity
+    _refresh_stock_metrics(donor_stock)
+    _refresh_stock_metrics(recipient_stock)
+
+    event_timestamp = now
+    effective_date = now.date()
+    db.add_all([
+        models.StockEvent(
+            event_key=f"transfer:{transfer.transfer_id}:out",
+            stockcard_id=f"{transfer.from_facility_id}-{transfer.medicine_id}",
+            facility_id=transfer.from_facility_id,
+            medicine_id=transfer.medicine_id,
+            batch_id=source_batch.batch_id,
+            event_timestamp=event_timestamp,
+            effective_date=effective_date,
+            event_type="transfer_out",
+            qty_units=-transfer.quantity,
+        ),
+        models.StockEvent(
+            event_key=f"transfer:{transfer.transfer_id}:in",
+            stockcard_id=f"{transfer.to_facility_id}-{transfer.medicine_id}",
+            facility_id=transfer.to_facility_id,
+            medicine_id=transfer.medicine_id,
+            batch_id=destination_batch_id,
+            event_timestamp=event_timestamp,
+            effective_date=effective_date,
+            event_type="transfer_in",
+            qty_units=transfer.quantity,
+        ),
+    ])
+    db.flush()
+    return destination_batch_id
+
+
+def _complete_approval(db: Session, transfer: models.Transfer) -> str:
+    destination_batch_id = _commit_transfer_inventory(db, transfer)
     transfer.state = models.TransferState.approved
     _grant_donor_credit(db, transfer)
+    return destination_batch_id
 
 
 def approve_transfer(db: Session, transfer_id: str, user: dict[str, str], reason_code: str = "routine_approval") -> dict[str, Any]:
@@ -94,9 +201,10 @@ def approve_transfer(db: Session, transfer_id: str, user: dict[str, str], reason
     approval = models.TransferApproval(transfer_id=transfer.id, user_id=user["id"], user_role=user["role"],
                                        action="approve", reason_code=reason_code)
     db.add(approval)
-    _complete_approval(db, transfer)
+    destination_batch_id = _complete_approval(db, transfer)
     _audit(db, event_type="transfer_approved", user=user, transfer=transfer,
-           reason_code=reason_code, detail={"approval": "single_authorized_approval"})
+           reason_code=reason_code, detail={"approval": "single_authorized_approval",
+                                            "destination_batch_id": destination_batch_id})
     db.commit()
     db.refresh(transfer)
     return {"transfer_id": transfer.transfer_id, "status": transfer.state.value,
@@ -123,9 +231,10 @@ def override_policy(db: Session, transfer_id: str, reason_code: str, user: dict[
     if len(prior) == 0:
         db.commit()
         return {"transfer_id": transfer.transfer_id, "status": "awaiting_second_approval", "approvals": 1}
-    _complete_approval(db, transfer)
+    destination_batch_id = _complete_approval(db, transfer)
     _audit(db, event_type="policy_override_approved", user=user, transfer=transfer,
-           reason_code=reason_code, detail={"approvals": [row.user_id for row in prior] + [user["id"]]})
+           reason_code=reason_code, detail={"approvals": [row.user_id for row in prior] + [user["id"]],
+                                            "destination_batch_id": destination_batch_id})
     db.commit()
     return {"transfer_id": transfer.transfer_id, "status": transfer.state.value, "approvals": 2}
 

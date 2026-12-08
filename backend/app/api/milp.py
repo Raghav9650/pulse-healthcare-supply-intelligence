@@ -14,6 +14,7 @@ import time
 from ..database import SessionLocal
 from .. import models, schemas
 from ..api.deps import get_db_session, get_current_user_dep
+from ..governance import require_role
 
 router = APIRouter(tags=["milp"])
 
@@ -163,5 +164,6 @@ def run_milp(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    require_role(current_user, {"district_officer", "admin"})
     recs = _heuristic_milp(db, medicine_code=payload.medicine_code, snapshot_id=payload.snapshot_id)
     return schemas.MILPRunResponse(run_id=f"MILP-{int(time.time())}", recommendations=recs)

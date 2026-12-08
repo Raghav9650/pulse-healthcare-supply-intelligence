@@ -10,5 +10,6 @@ PuLP==3.3.0
 highspy>=1.8.1
 pytest==8.3.2
 httpx==0.27.0
+PyJWT[crypto]==2.10.1
 psycopg2-binary==2.9.11
 # scipy / lightgbm: optional forecasting (wheels pending for Python 3.15)

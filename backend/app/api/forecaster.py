@@ -6,11 +6,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..api.deps import get_db_session
+from ..api.deps import get_current_user_dep, get_db_session
 from ..contracts import ForecasterRequest, ForecasterResponse
 from ..forecaster import deterministic_fallback, generate_forecast
 
-router = APIRouter(tags=["forecaster"])
+router = APIRouter(tags=["forecaster"], dependencies=[Depends(get_current_user_dep)])
 
 
 def _key(request: ForecasterRequest) -> str:

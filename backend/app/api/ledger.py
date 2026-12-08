@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..contracts import EventIngestResponse, LedgerSnapshot, StockEventIn
-from ..api.deps import get_db_session
+from ..api.deps import get_current_user_dep, get_db_session
+from ..governance import AUTHORIZED, require_role
 
-router = APIRouter(tags=["ledger"])
+router = APIRouter(tags=["ledger"], dependencies=[Depends(get_current_user_dep)])
 
 
 def ingest_event(db: Session, event: StockEventIn) -> tuple[models.StockEvent, bool]:
@@ -52,7 +53,9 @@ def calculate_amc(db: Session, facility_id: int, medicine_id: int, as_of: date) 
 
 
 @router.post("/events/ingest", status_code=202, response_model=EventIngestResponse)
-def ingest(payload: StockEventIn, db: Session = Depends(get_db_session)):
+def ingest(payload: StockEventIn, db: Session = Depends(get_db_session),
+           current_user: dict = Depends(get_current_user_dep)):
+    require_role(current_user, AUTHORIZED)
     for model, key, value, label in (
         (models.Facility, "id", payload.facility_id, "Facility"),
         (models.Medicine, "id", payload.medicine_id, "Medicine"),

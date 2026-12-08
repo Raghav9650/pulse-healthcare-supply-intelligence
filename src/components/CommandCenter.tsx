@@ -1,11 +1,13 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import type { User } from "@supabase/supabase-js";
 import { Activity, AlertTriangle, ArrowDownRight, ArrowLeftRight, ArrowRight, ArrowUpRight, BarChart3, Bell, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, Command, Database, Download, Factory, FileClock, Filter, FlaskConical, Gauge, HeartPulse, History, LayoutDashboard, LifeBuoy, Menu, MoreHorizontal, Package, PanelRightClose, PanelRightOpen, Plus, Search, Settings2, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Boxes, Timer, Truck, Users, X, Zap, type LucideIcon } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge, Button, Card, Metric, SectionHeading, Skeleton } from "@/components/ui/primitives";
-import { api, type ApiUser, type AlertRecord, type AuditLogRecord, type BatchRecord, type ChaosReplayResult, type CreditLedgerRecord, type Facility, type ForecasterResult, type Medicine, type OptimizerResult, type StockEventInput, type StockRecord, type TransferProposal, type TransferRecord } from "@/lib/api";
+import { api, type ApiUser, type AlertRecord, type AuditLogRecord, type BatchRecord, type ChaosReplayResult, type CreditLedgerRecord, type Facility, type ForecasterResult, type Medicine, type OptimizerResult, type StockEventInput, type StockRecord, type TransferProposal, type TransferRecord, type UserRole } from "@/lib/api";
+import { getSupabaseClient, isDemoAuthEnabled } from "@/lib/supabase";
 
 type PageKey = "overview" | "inventory" | "forecasts" | "transfers" | "governance" | "simulation";
 const nav: { key: PageKey; label: string; href: string; icon: LucideIcon; group: string }[] = [
@@ -22,6 +24,29 @@ const roleOptions: (ApiUser & { label: string; initials: string })[] = [
   { id: "user_admin_1", role: "admin", label: "Admin · Regional", initials: "AD" },
   { id: "user_admin_2", role: "admin", label: "Admin · National", initials: "AN" },
 ];
+type DisplayRole = ApiUser & { label: string; initials: string };
+
+function sessionIdentity(user: User): ApiUser {
+  const candidate = user.app_metadata.role;
+  const role: UserRole = candidate === "admin" || candidate === "district_officer" || candidate === "pharmacist"
+    ? candidate
+    : "pharmacist";
+  return { id: user.id, role };
+}
+
+function IdentityMenu({ demoMode, role, activeRole, accountEmail, onRoleChange, onSignOut }: {
+  demoMode: boolean;
+  role: number;
+  activeRole: DisplayRole;
+  accountEmail: string;
+  onRoleChange: (role: number) => void;
+  onSignOut: () => void;
+}) {
+  if (demoMode) {
+    return <div className="role-switch"><span className="role-label">ACTING AS</span><select aria-label="Switch role" value={role} onChange={event => onRoleChange(Number(event.target.value))}>{roleOptions.map((option, index) => <option key={option.id} value={index}>{option.id} · {option.label}</option>)}</select><small className="role-demo-note">Simulated demo identity</small><span className="avatar avatar-small">{activeRole.initials}</span><ChevronDown size={14} /></div>;
+  }
+  return <div className="identity-menu"><span><strong>{accountEmail}</strong><small>{activeRole.label}</small></span><Button variant="outline" size="sm" onClick={onSignOut}>Sign out</Button></div>;
+}
 const titles: Record<PageKey, { title: string; subtitle: string; kicker: string }> = {
   overview: { title: "Command overview", subtitle: "A clear view of medicine availability across your network.", kicker: "Tuesday, 08 December 2026" },
   inventory: { title: "Inventory ledger", subtitle: "Trace stock, batches and cycle counts across every facility.", kicker: "STOCK INTELLIGENCE" },
@@ -62,8 +87,15 @@ function stockViews(data: NetworkData): StockView[] {
 
 export default function CommandCenter() {
   const pathname = usePathname();
+  const router = useRouter();
   const page: PageKey = nav.find(n => n.href === pathname)?.key ?? "overview";
+  const demoMode = isDemoAuthEnabled;
   const [role, setRole] = useState(0);
+  const [authReady, setAuthReady] = useState(demoMode);
+  const [authConfigured, setAuthConfigured] = useState(demoMode);
+  const [authenticatedUser, setAuthenticatedUser] = useState<ApiUser | null>(null);
+  const [accountEmail, setAccountEmail] = useState("");
+  const [authError, setAuthError] = useState("");
   const [offline, setOffline] = useState(false);
   const [copilot, setCopilot] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
@@ -84,7 +116,16 @@ export default function CommandCenter() {
   const noticeTimer = useRef<number | null>(null);
   const refreshInFlight = useRef(false);
   const refreshSeq = useRef(0);
-  const activeRole = roleOptions[role];
+  const activeRole = useMemo<DisplayRole>(() => {
+    if (demoMode) return roleOptions[role];
+    const user = authenticatedUser ?? roleOptions[0];
+    return {
+      ...user,
+      label: user.role.replaceAll("_", " "),
+      initials: (accountEmail.split("@")[0] || "US").slice(0, 2).toUpperCase(),
+    };
+  }, [accountEmail, authenticatedUser, demoMode, role]);
+  const activeName = demoMode ? activeRole.id.replaceAll("_", " ") : accountEmail || activeRole.id;
   const pageInfo = titles[page];
   const notify = (message: string) => {
     setNotice(message);
@@ -92,8 +133,52 @@ export default function CommandCenter() {
     noticeTimer.current = window.setTimeout(() => { setNotice(""); noticeTimer.current = null; }, 3200);
   };
 
+  useEffect(() => {
+    if (demoMode) return;
+    const client = getSupabaseClient();
+    if (!client) {
+      setAuthConfigured(false);
+      setAuthReady(true);
+      return;
+    }
+
+    let mounted = true;
+    const applyUser = (user: User | null) => {
+      if (!mounted) return;
+      setAuthenticatedUser(user ? sessionIdentity(user) : null);
+      setAccountEmail(user?.email ?? "");
+      setAuthError("");
+      setAuthReady(true);
+    };
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      applyUser(session?.user ?? null);
+    });
+    void client.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      if (error) setAuthError(error.message);
+      applyUser(data.session?.user ?? null);
+    });
+    setAuthConfigured(true);
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [demoMode]);
+
+  useEffect(() => {
+    if (!demoMode && authReady && authConfigured && !authenticatedUser) router.replace("/login");
+  }, [authConfigured, authReady, authenticatedUser, demoMode, router]);
+
+  const signOut = async () => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    const { error } = await client.auth.signOut({ scope: "local" });
+    if (error) notify(`Could not sign out: ${error.message}`);
+    else router.replace("/login");
+  };
+
   const refreshNetwork = useCallback(async () => {
-    if (backendOnline !== true || refreshInFlight.current) return;
+    if (!authReady || (!demoMode && !authenticatedUser) || backendOnline !== true || refreshInFlight.current) return;
     refreshInFlight.current = true;
     setNetworkLoading(true);
     const seq = ++refreshSeq.current;
@@ -138,7 +223,7 @@ export default function CommandCenter() {
         setNetworkLoading(false);
       }
     }
-  }, [activeRole, backendOnline]);
+  }, [activeRole, authReady, authenticatedUser, backendOnline, demoMode]);
   // A role/backend transition must be able to start a fresh refresh even if the
   // previous (now stale) request is still settling; sequence numbers discard its result.
   useEffect(() => { refreshInFlight.current = false; }, [activeRole, backendOnline]);
@@ -147,6 +232,7 @@ export default function CommandCenter() {
 
   // Poll backend health for RBAC header switcher status
   useEffect(() => {
+    if (!authReady || (!demoMode && !authenticatedUser)) return;
     let mounted = true;
     const check = async () => {
       try {
@@ -159,9 +245,10 @@ export default function CommandCenter() {
     check();
     const timer = window.setInterval(check, 10000);
     return () => { mounted = false; window.clearInterval(timer); };
-  }, [activeRole]);
+  }, [activeRole, authReady, authenticatedUser, demoMode]);
 
   useEffect(() => {
+    if (!authReady || (!demoMode && !authenticatedUser)) return;
     if (!backendOnline) {
       setStreamStatus(offline ? "paused" : "offline");
       return;
@@ -177,9 +264,15 @@ export default function CommandCenter() {
       if (event === "update") void refreshNetwork();
     }).catch(() => { if (!controller.signal.aborted) setStreamStatus("reconnecting"); });
     return () => controller.abort();
-  }, [backendOnline, offline, activeRole, refreshNetwork]);
+  }, [authReady, authenticatedUser, backendOnline, demoMode, offline, activeRole, refreshNetwork]);
 
   useEffect(() => () => { if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current); }, []);
+
+  if (!authReady) return <main className="auth-message">Checking your sign-in…</main>;
+  if (!demoMode && !authConfigured) {
+    return <main className="auth-message"><h1>Sign-in is not configured</h1><p>Set the Supabase project URL and publishable key, then reload Pulse.</p><Link href="/login">Open sign-in</Link></main>;
+  }
+  if (!demoMode && !authenticatedUser) return <main className="auth-message">{authError || "Redirecting to sign-in…"}</main>;
 
   return <div className="app-shell">
     <div className="bg-mesh" />
@@ -191,11 +284,25 @@ export default function CommandCenter() {
         <span className="network-status" aria-label="Live network"><span className="live-dot" />Live</span>
       </div>
       <nav className="side-nav" aria-label="Main navigation">{["Workspace", "Operations"].map(group => <div className="nav-group" key={group}><div className="nav-label">{group}</div>{nav.filter(n => n.group === group).map(({ key, label, href, icon: Icon }) => <Link key={key} href={href} onClick={() => setMobileNav(false)} className={`nav-link ${page === key ? "active" : ""}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{key === "transfers" && <span className="nav-count">3</span>}</Link>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-divider" /><Link href="/governance" className="nav-link"><CircleHelp size={17} /><span>Help & documentation</span><ArrowUpRight size={14} className="link-end" /></Link><div className="profile-mini"><div className="avatar">{activeRole.initials}</div><div className="profile-copy"><strong>{activeRole.id.replaceAll("_", " ")}</strong><span>{activeRole.label}</span></div><MoreHorizontal size={18} /></div><div className="sidebar-version"><span className={`live-dot ${backendOnline === false ? "offline-dot" : backendOnline === null ? "status-pending" : ""}`} /> {backendOnline === true ? "API connected" : backendOnline === false ? "API offline" : "Checking API"} <span className="mono">v0.9.4</span></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-divider" /><Link href="/governance" className="nav-link"><CircleHelp size={17} /><span>Help & documentation</span><ArrowUpRight size={14} className="link-end" /></Link><div className="profile-mini"><div className="avatar">{activeRole.initials}</div><div className="profile-copy"><strong>{activeName}</strong><span>{activeRole.label}</span></div><MoreHorizontal size={18} /></div><div className="sidebar-version"><span className={`live-dot ${backendOnline === false ? "offline-dot" : backendOnline === null ? "status-pending" : ""}`} /> {backendOnline === true ? "API connected" : backendOnline === false ? "API offline" : "Checking API"} <span className="mono">v0.9.4</span></div></div>
     </aside>
     {mobileNav && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
     <main className="main-shell">
-      <header className="topbar"><div className="topbar-left"><Button variant="ghost" size="icon" className="mobile-menu" aria-expanded={mobileNav} aria-label={mobileNav ? "Close navigation" : "Open navigation"} onClick={() => setMobileNav(!mobileNav)}><Menu size={18} /></Button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{pageInfo.title}</strong></div></div><div className="topbar-actions"><div className="telemetry"><span className={`live-dot ${streamStatus === "live" ? "" : streamStatus === "connecting" ? "status-pending" : "offline-dot"}`} /><span>{streamStatus === "live" ? "Live stream" : streamStatus === "paused" ? "Offline simulation" : streamStatus === "connecting" ? "Connecting stream" : streamStatus === "reconnecting" ? "Reconnecting stream" : "Stream offline"}</span></div><div className="topbar-separator" /><Button variant={offline ? "danger" : "outline"} size="sm" className="offline-toggle" aria-pressed={offline} onClick={() => setOffline(!offline)}><span className={offline ? "offline-dot" : ""} />{offline ? "Offline mode" : "Simulate offline"}</Button><div className="topbar-separator" /><div className="snapshot-pill"><Database size={14} /><span className="mono">{snapshotId}</span><span className="snapshot-run mono">{network.optimizer?.milp_run_timestamp ?? "Optimizer not run"}</span></div><div className="topbar-separator" /><div className="backend-status"><span className={`live-dot ${backendOnline === false ? "offline-dot" : backendOnline === null ? "status-pending" : ""}`} /><span style={{ color: backendOnline === true ? "#4ade80" : backendOnline === false ? "#ef4444" : "#94a3b8", fontSize: "10px" }}>{backendOnline === true ? "API connected" : backendOnline === false ? "API offline" : "Checking API…"}</span></div><div className="topbar-separator" /><div className="role-switch"><span className="role-label">ACTING AS</span><select aria-label="Switch role" value={role} onChange={e => setRole(Number(e.target.value))}>{roleOptions.map((r, i) => <option key={r.id} value={i}>{r.id} · {r.label}</option>)}</select><small className="role-demo-note">Simulated demo identity</small><span className="avatar avatar-small">{activeRole.initials}</span><ChevronDown size={14} /></div><Button variant="ghost" size="icon" className="notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up.")}><Bell size={17} /><i /></Button></div></header>
+      <header className="topbar">
+        <div className="topbar-left"><Button variant="ghost" size="icon" className="mobile-menu" aria-expanded={mobileNav} aria-label={mobileNav ? "Close navigation" : "Open navigation"} onClick={() => setMobileNav(!mobileNav)}><Menu size={18} /></Button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{pageInfo.title}</strong></div></div>
+        <div className="topbar-actions">
+          <div className="telemetry"><span className={`live-dot ${streamStatus === "live" ? "" : streamStatus === "connecting" ? "status-pending" : "offline-dot"}`} /><span>{streamStatus === "live" ? "Live stream" : streamStatus === "paused" ? "Offline simulation" : streamStatus === "connecting" ? "Connecting stream" : streamStatus === "reconnecting" ? "Reconnecting stream" : "Stream offline"}</span></div>
+          <div className="topbar-separator" />
+          <Button variant={offline ? "danger" : "outline"} size="sm" className="offline-toggle" aria-pressed={offline} onClick={() => setOffline(!offline)}><span className={offline ? "offline-dot" : ""} />{offline ? "Offline mode" : "Simulate offline"}</Button>
+          <div className="topbar-separator" />
+          <div className="snapshot-pill"><Database size={14} /><span className="mono">{snapshotId}</span><span className="snapshot-run mono">{network.optimizer?.milp_run_timestamp ?? "Optimizer not run"}</span></div>
+          <div className="topbar-separator" />
+          <div className="backend-status"><span className={`live-dot ${backendOnline === false ? "offline-dot" : backendOnline === null ? "status-pending" : ""}`} /><span style={{ color: backendOnline === true ? "#4ade80" : backendOnline === false ? "#ef4444" : "#94a3b8", fontSize: "10px" }}>{backendOnline === true ? "API connected" : backendOnline === false ? "API offline" : "Checking API…"}</span></div>
+          <div className="topbar-separator" />
+          <IdentityMenu demoMode={demoMode} role={role} activeRole={activeRole} accountEmail={accountEmail} onRoleChange={setRole} onSignOut={() => void signOut()} />
+          <Button variant="ghost" size="icon" className="notification-button" aria-label="Notifications" onClick={() => notify("You’re all caught up.")}><Bell size={17} /><i /></Button>
+        </div>
+      </header>
       <div className="content-wrap"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" />{pageInfo.kicker}</div><h1>{pageInfo.title}</h1><p>{pageInfo.subtitle}</p></div><div className="heading-actions">{page === "overview" && <><Button variant="outline" onClick={() => notify("Choose a facility and medicine to export a ledger snapshot.")}><Download size={15} /> Export report</Button><Button onClick={() => { setSelectedProposal(network.optimizer?.transfers[0] ?? null); setSelectedBlocked(null); setModal("confirm"); }}><Plus size={16} /> New transfer</Button></>}</div></div>
         {networkLoading && <div className="data-state" role="status"><Skeleton className="data-skeleton" /> Loading live network data…</div>}
         {backendOnline === false && <div className="data-state" role="status">Backend unavailable. Live data is not shown; reconnect the API to load this view.</div>}
@@ -206,13 +313,17 @@ export default function CommandCenter() {
         {page === "transfers" && <Transfers data={network} search={search} setSearch={setSearch} setModal={setModal} setProposal={setSelectedProposal} setBlocked={setSelectedBlocked} notify={notify} refresh={refreshNetwork} />}
         {page === "governance" && <Governance data={network} notify={notify} refresh={refreshNetwork} />}
         {page === "simulation" && <Simulation notify={notify} user={activeRole} backendOnline={backendOnline === true && !offline} />}
-        <footer className="page-footer"><span><Shield size={13} /> Live API data · simulated demo identity</span><span>{lastRefreshAt ? `Last refreshed ${lastRefreshAt.toLocaleTimeString()}` : "Not synchronized"} <span className="footer-separator">·</span> <button onClick={() => void refreshNetwork()} disabled={networkLoading}>Refresh now</button></span></footer>
+        <footer className="page-footer"><span><Shield size={13} /> Live API data · {demoMode ? "simulated demo identity" : "authenticated account"}</span><span>{lastRefreshAt ? `Last refreshed ${lastRefreshAt.toLocaleTimeString()}` : "Not synchronized"} <span className="footer-separator">·</span> <button onClick={() => void refreshNetwork()} disabled={networkLoading}>Refresh now</button></span></footer>
       </div>
     </main>
     <button className={`copilot-trigger ${copilot ? "copilot-trigger-open" : ""}`} onClick={() => setCopilot(!copilot)} aria-label={copilot ? "Close Pulse assistant" : "Open Pulse assistant"}>{copilot ? <X size={19} /> : <><Sparkles size={17} /><span>Ask Pulse</span></>}</button>
-    {copilot && <Copilot onClose={() => setCopilot(false)} notify={notify} user={activeRole} snapshotId={snapshotId} milpTimestamp={network.optimizer?.milp_run_timestamp ?? ""} />}
+    {copilot && <Copilot onClose={() => setCopilot(false)} notify={notify} user={activeRole}
+      runId={network.optimizer?.run_id ?? ""} snapshotId={snapshotId}
+      milpTimestamp={network.optimizer?.milp_run_timestamp ?? ""} />}
     {notice && <div className="toast"><CheckCircle2 size={16} />{notice}</div>}
-    {modal && <Dialog type={modal} proposal={selectedProposal} blockedTransfer={selectedBlocked} user={activeRole} onClose={() => setModal(null)} onDone={async message => { setModal(null); notify(message); await refreshNetwork(); }} />}
+    {modal && <Dialog type={modal} proposal={selectedProposal} blockedTransfer={selectedBlocked}
+      optimizerRunId={network.optimizer?.run_id ?? ""} user={activeRole} demoMode={demoMode} onClose={() => setModal(null)}
+      onDone={async message => { setModal(null); notify(message); await refreshNetwork(); }} />}
   </div>;
 }
 
@@ -415,7 +526,7 @@ function Simulation({ notify, user, backendOnline }: { notify: (s: string) => vo
     </Card>}
   </>;
 }
-function Copilot({ onClose, notify, user, snapshotId, milpTimestamp }: { onClose: () => void; notify: (s: string) => void; user: ApiUser; snapshotId: string; milpTimestamp: string }) {
+function Copilot({ onClose, notify, user, runId, snapshotId, milpTimestamp }: { onClose: () => void; notify: (s: string) => void; user: ApiUser; runId: string; snapshotId: string; milpTimestamp: string }) {
   const [question, setQuestion] = useState("");
   const [action, setAction] = useState<"query" | "what_if">("query");
   const [scenario, setScenario] = useState<"monsoon" | "supplier_delay" | "demand_surge" | "cold_chain_loss">("monsoon");
@@ -426,12 +537,12 @@ function Copilot({ onClose, notify, user, snapshotId, milpTimestamp }: { onClose
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!question.trim() || busy) return;
-    if (!snapshotId || !milpTimestamp) { setError("A live optimizer snapshot is required before asking the Copilot."); return; }
+    if (!runId || !snapshotId || !milpTimestamp) { setError("A live optimizer run is required before asking the Copilot."); return; }
     if (action !== "query" && !confirmed) { setError("Check the confirmation box before running a what-if action."); return; }
     setBusy(true); setError(""); setAnswer("");
     try {
-      const result = await api.copilotQuery({ query: question.trim(), action, snapshot_id: snapshotId,
-        milp_run_timestamp: milpTimestamp, confirmed, ...(action === "what_if" ? { scenario } : {}) }, user);
+      const result = await api.copilotQuery({ query: question.trim(), action, run_id: runId,
+        confirmed, ...(action === "what_if" ? { scenario } : {}) }, user);
       setAnswer(result.answer);
       notify(action === "query" ? "Copilot response loaded." : "Confirmed what-if completed and audited.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Copilot request failed."); }
@@ -444,13 +555,14 @@ function Copilot({ onClose, notify, user, snapshotId, milpTimestamp }: { onClose
   </aside>;
 }
 
-function Dialog({ type, proposal, blockedTransfer, user, onClose, onDone }: { type: "signoff" | "confirm"; proposal: TransferProposal | null; blockedTransfer: TransferRecord | null; user: ApiUser; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+function Dialog({ type, proposal, blockedTransfer, optimizerRunId, user, demoMode, onClose, onDone }: { type: "signoff" | "confirm"; proposal: TransferProposal | null; blockedTransfer: TransferRecord | null; optimizerRunId: string; user: ApiUser; demoMode: boolean; onClose: () => void; onDone: (message: string) => Promise<void> }) {
   const [checked, setChecked] = useState(false);
   const [approverA, setApproverA] = useState("user_dist_1");
   const [approverB, setApproverB] = useState("user_admin_1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const distinct = approverA !== approverB;
+  const canOverride = user.role === "district_officer" || user.role === "admin";
   const reasonCode = (() => { try { return JSON.parse(blockedTransfer?.reason ?? "{}").reason_code ?? ""; } catch { return ""; } })();
   const run = async () => {
     if (!checked) return;
@@ -458,25 +570,68 @@ function Dialog({ type, proposal, blockedTransfer, user, onClose, onDone }: { ty
     try {
       if (type === "confirm") {
         if (!proposal) throw new Error("Choose a live optimizer proposal before confirming a transfer.");
+        if (!optimizerRunId) throw new Error("The optimizer run is missing; refresh proposals before confirming.");
         const transfer = await api.createTransfer({ from_facility_id: proposal.from_id, to_facility_id: proposal.to_id,
           medicine_id: proposal.medicine_id, quantity: proposal.qty_units, packs: proposal.packs,
-          reason: `Confirmed optimizer proposal ${proposal.transfer_id}; snapshot ${proposal.snapshot_id}` }, user);
+          batch_id: proposal.batch_id, optimizer_run_id: optimizerRunId, proposal_id: proposal.transfer_id,
+          reason: `Confirmed optimizer proposal ${proposal.transfer_id}` }, user);
         await api.approveTransfer(transfer.transfer_id, "confirmed_optimizer_proposal", user);
         await onDone(`Transfer ${transfer.transfer_id} created and approved.`);
       } else {
         if (!blockedTransfer) throw new Error("Choose a persisted policy-blocked transfer.");
-        if (!distinct) throw new Error("Two different users must sign off.");
+        if (!demoMode && !canOverride) throw new Error("A District Officer or Admin account is required to approve this policy override.");
+        if (demoMode && !distinct) throw new Error("Two different users must sign off.");
         if (!["cold_chain_route", "recipient_cold_chain", "controlled_license"].includes(reasonCode)) throw new Error("The transfer has no recognized policy reason to override.");
-        const first = roleOptions.find(option => option.id === approverA);
-        const second = roleOptions.find(option => option.id === approverB);
-        if (!first || !second) throw new Error("Both authorized approver identities must be selected.");
-        const waiting = await api.overridePolicy(blockedTransfer.transfer_id, reasonCode, first);
-        if (waiting.status !== "awaiting_second_approval") throw new Error("First approval did not enter the expected pending state.");
-        const completed = await api.overridePolicy(blockedTransfer.transfer_id, reasonCode, second);
-        await onDone(completed.status === "approved" ? `Transfer ${blockedTransfer.transfer_id} approved with two distinct sign-offs.` : "Second sign-off was not completed.");
+        if (demoMode) {
+          const first = roleOptions.find(option => option.id === approverA);
+          const second = roleOptions.find(option => option.id === approverB);
+          if (!first || !second) throw new Error("Both authorized approver identities must be selected.");
+          const waiting = await api.overridePolicy(blockedTransfer.transfer_id, reasonCode, first);
+          if (waiting.status !== "awaiting_second_approval") throw new Error("First approval did not enter the expected pending state.");
+          const completed = await api.overridePolicy(blockedTransfer.transfer_id, reasonCode, second);
+          await onDone(completed.status === "approved" ? `Transfer ${blockedTransfer.transfer_id} approved with two distinct sign-offs.` : "Second sign-off was not completed.");
+        } else {
+          const result = await api.overridePolicy(blockedTransfer.transfer_id, reasonCode, user);
+          await onDone(result.status === "approved"
+            ? `Transfer ${blockedTransfer.transfer_id} approved with two distinct sign-offs.`
+            : `Approval recorded. A second authorized user must sign in and review transfer ${blockedTransfer.transfer_id}.`);
+        }
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Action failed."); }
     finally { setBusy(false); }
   };
-  return <div className="dialog-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button className="dialog-close" onClick={onClose} aria-label="Close"><X size={17} /></button><div className={`dialog-icon ${type === "signoff" ? "dialog-amber" : "dialog-blue"}`}>{type === "signoff" ? <ShieldAlert size={20} /> : <ArrowLeftRight size={20} />}</div><div className="eyebrow">{type === "signoff" ? "DUAL AUTHORIZATION" : "TRANSFER CONFIRMATION"}</div><h2 id="dialog-title">{type === "signoff" ? "Review policy override" : "Confirm whole-pack transfer"}</h2><p>{type === "signoff" ? "Two distinct officer or admin identities will approve this recorded policy exception." : proposal ? `Confirm ${proposal.packs} packs (${proposal.qty_units} units) from ${proposal.from_code} to ${proposal.to_code}.` : "Select a current optimizer proposal before confirming a transfer."}</p><div className="dialog-detail"><div><span>PROPOSAL</span><b className="mono">{type === "signoff" ? blockedTransfer?.transfer_id ?? "—" : proposal?.transfer_id ?? "—"}</b></div><div><span>SNAPSHOT ID</span><b className="mono">{proposal?.snapshot_id ?? blockedTransfer?.snapshot_id ?? "—"}</b></div><div><span>MILP RUN</span><b className="mono">{proposal?.milp_run_timestamp ?? blockedTransfer?.milp_run_id ?? "—"}</b></div><div><span>POLICY REASON / QUANTITY</span><b className="mono">{type === "signoff" ? reasonCode || "No reason code" : proposal ? `${proposal.packs} packs · ${proposal.qty_units} units` : "No proposal"}</b></div></div>{type === "signoff" && <div className="signoff-approvers"><label>APPROVER 1<select value={approverA} onChange={event => setApproverA(event.target.value)}>{roleOptions.filter(option => option.role !== "pharmacist").map(option => <option key={option.id} value={option.id}>{option.id} · {option.label}</option>)}</select></label><label>APPROVER 2<select value={approverB} onChange={event => setApproverB(event.target.value)}>{roleOptions.filter(option => option.role !== "pharmacist").map(option => <option key={option.id} value={option.id}>{option.id} · {option.label}</option>)}</select></label>{!distinct && <small>Approvers must be two different users.</small>}</div>}<label className="confirm-checkbox"><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} /><span>{type === "signoff" ? "I reviewed this policy exception and authorize the two-person workflow." : "I reviewed the route, batch, and whole-pack quantity; proceed with the API action."}</span></label>{error && <p className="error-message" role="alert">{error}</p>}<div className="dialog-actions"><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button disabled={!checked || busy || (type === "confirm" && !proposal) || (type === "signoff" && (!blockedTransfer || !distinct))} onClick={run}>{busy ? "Submitting…" : type === "signoff" ? "Record two approvals" : "Confirm & approve"} <ArrowRight size={14} /></Button></div><div className="dialog-foot mono">confirmed=True · live backend request · {user.id}</div></section></div>;
+  return <div className="dialog-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <button className="dialog-close" onClick={onClose} aria-label="Close"><X size={17} /></button>
+      <div className={`dialog-icon ${type === "signoff" ? "dialog-amber" : "dialog-blue"}`}>{type === "signoff" ? <ShieldAlert size={20} /> : <ArrowLeftRight size={20} />}</div>
+      <div className="eyebrow">{type === "signoff" ? "DUAL AUTHORIZATION" : "TRANSFER CONFIRMATION"}</div>
+      <h2 id="dialog-title">{type === "signoff" ? "Review policy override" : "Confirm whole-pack transfer"}</h2>
+      <p>{type === "signoff"
+        ? demoMode
+          ? "Two distinct demo identities will approve this recorded policy exception."
+          : "This records one approval from your signed-in account. A second authorized user must sign in and review separately."
+        : proposal
+          ? `Confirm ${proposal.packs} packs (${proposal.qty_units} units) from ${proposal.from_code} to ${proposal.to_code}.`
+          : "Select a current optimizer proposal before confirming a transfer."}</p>
+      <div className="dialog-detail">
+        <div><span>PROPOSAL</span><b className="mono">{type === "signoff" ? blockedTransfer?.transfer_id ?? "—" : proposal?.transfer_id ?? "—"}</b></div>
+        <div><span>SNAPSHOT ID</span><b className="mono">{proposal?.snapshot_id ?? blockedTransfer?.snapshot_id ?? "—"}</b></div>
+        <div><span>MILP RUN</span><b className="mono">{proposal?.milp_run_timestamp ?? blockedTransfer?.milp_run_id ?? "—"}</b></div>
+        <div><span>POLICY REASON / QUANTITY</span><b className="mono">{type === "signoff" ? reasonCode || "No reason code" : proposal ? `${proposal.packs} packs · ${proposal.qty_units} units` : "No proposal"}</b></div>
+      </div>
+      {type === "signoff" && demoMode && <div className="signoff-approvers">
+        <label>APPROVER 1<select value={approverA} onChange={event => setApproverA(event.target.value)}>{roleOptions.filter(option => option.role !== "pharmacist").map(option => <option key={option.id} value={option.id}>{option.id} · {option.label}</option>)}</select></label>
+        <label>APPROVER 2<select value={approverB} onChange={event => setApproverB(event.target.value)}>{roleOptions.filter(option => option.role !== "pharmacist").map(option => <option key={option.id} value={option.id}>{option.id} · {option.label}</option>)}</select></label>
+        {!distinct && <small>Approvers must be two different users.</small>}
+      </div>}
+      {type === "signoff" && !demoMode && !canOverride && <p className="warning-text">A District Officer or Admin account is required to sign off.</p>}
+      <label className="confirm-checkbox"><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} /><span>{type === "signoff" ? "I reviewed this policy exception and authorize this approval." : "I reviewed the route, batch, and whole-pack quantity; proceed with the API action."}</span></label>
+      {error && <p className="error-message" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button disabled={!checked || busy || (type === "confirm" && !proposal) || (type === "signoff" && (!blockedTransfer || (demoMode && !distinct) || (!demoMode && !canOverride)))} onClick={run}>{busy ? "Submitting…" : type === "signoff" ? demoMode ? "Record two approvals" : "Record approval" : "Confirm & approve"} <ArrowRight size={14} /></Button>
+      </div>
+      <div className="dialog-foot mono">confirmed=True · live backend request · {user.id}</div>
+    </section>
+  </div>;
 }

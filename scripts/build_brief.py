@@ -254,7 +254,7 @@ steps = [
     ("3. Recover", "Tobit-style recovery for continuous demand and truncated-Poisson EM for intermittent demand restore what stockouts hid. Outbreak dates are anchored."),
     ("4. Forecast", "ADI / CV-squared routing selects smooth, Croston or TSB behaviour. Sparse history uses district priors. Output is P10 <= P50 <= P90 <= P99."),
     ("5. Optimize", "A 14-day MILP chooses whole packs, batches and routes under donor safety, FEFO, cooldown, shelf-life, cold-chain, licence and capacity gates."),
-    ("6. Govern", "Approvals, dual sign-off, credits, alerts and audit rows persist. SSE pushes cursor-based updates to every connected client."),
+    ("6. Govern", "Approval moves stock and batches atomically; dual sign-off, credits, alerts and audit rows persist. SSE pushes cursor-based updates."),
 ]
 for title, text in steps:
     pdf.set_font("Arial", "B", 9.2)
@@ -322,7 +322,7 @@ bullet([
 
 subhead("Governance and reliability")
 bullet([
-    "Roles: pharmacist, district officer, admin. Header identities are demo-only; checks are server-side.",
+    "Roles: pharmacist, district officer, admin. Supabase JWTs are verified server-side; simulated headers are local/demo-only.",
     "Policy override requires two distinct authorized users and a matching reason code.",
     "Audit, approvals, credits and backstops are append-only at the ORM layer.",
     "Donor credit: INR 10/unit, INR 1,000,000 network cap, INR 300,000 Central Depot cap.",
@@ -437,7 +437,7 @@ table(
         ["Backend", "FastAPI 0.115, Pydantic v2, SQLAlchemy 2.0, Uvicorn"],
         ["Optimization", "PuLP 3.3 + HiGHS native solver (5s cap, deterministic fallback)"],
         ["Data", "SQLite WAL by default; PostgreSQL via DATABASE_URL"],
-        ["Realtime / tests", "Server-Sent Events; pytest + httpx (24 tests)"],
+        ["Realtime / tests", "Server-Sent Events; pytest + httpx (40 tests)"],
     ],
     [40, 142],
     8.1,
@@ -451,7 +451,7 @@ pdf.set_xy(MARGIN + 4, code_y + 3)
 pdf.set_font("Courier", "", 7.8)
 pdf.set_text_color(190, 208, 227)
 for line in [
-    "cd backend && .venv/bin/python -m pytest -q     # 24 passed",
+    "cd backend && .venv/bin/python -m pytest -q     # 44 passed",
     "npx tsc --noEmit && npm run build              # clean",
     "curl -s localhost:8000/health                   # {\"status\":\"ok\"}",
 ]:
@@ -460,7 +460,7 @@ for line in [
 
 pdf.set_y(code_y + 29)
 subhead("Known limits and next steps")
-body("Demo RBAC uses headers rather than SSO/JWT. SQLite is the default demo store; PostgreSQL is supported without a full Alembic history. Forecasting is deterministic statistics, not a trained ML service. The replay is synthetic. Next: real auth, migrations, vehicle routing and time windows, multi-depot procurement costs, and DHIS2 connectors.", size=8.7)
+body("Production sign-in uses Supabase Auth (Google OAuth and email/password); Neon remains the application database. The project URL and publishable key must be configured for deployment, and Google OAuth credentials must be stored in Supabase. SQLite is the default development store; PostgreSQL is supported without a full Alembic history. Forecasting is deterministic statistics, not a trained ML service. The replay is synthetic. Next: account provisioning, migrations, vehicle routing and time windows, multi-depot procurement costs, and DHIS2 connectors.", size=8.7)
 
 pdf.ln(3)
 box_y = pdf.get_y()

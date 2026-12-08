@@ -27,8 +27,13 @@ def db():
 
 def test_complete_30_day_chaos_replay_and_stream(db, tmp_path, monkeypatch):
     from app import shadow_eval
+    import app.api.stream as stream_api
 
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "true")
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setattr(shadow_eval, "REPORT_DIR", tmp_path)
+    monkeypatch.setattr(stream_api, "SessionLocal", lambda: db)
     app = FastAPI()
     app.include_router(simulation_router, prefix="/api/v1")
     app.include_router(stream_router, prefix="/api/v1")

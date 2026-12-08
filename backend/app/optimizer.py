@@ -113,7 +113,7 @@ def _candidate_rejection(route: models.Route, batch: models.Batch,
 def _deterministic_fallback(*, candidates: list[Candidate], stocks: dict[tuple[int, int], models.Stock],
                             medicines: dict[int, models.Medicine], routes: list[models.Route],
                             why_not: list[dict[str, Any]], snapshot: str, run_at: datetime,
-                            reason: str) -> dict[str, Any]:
+                            run_id: str, reason: str) -> dict[str, Any]:
     """Fast bounded whole-pack planner used when HiGHS fails or hits its deadline."""
     donor_used: dict[tuple[int, int], int] = {}
     recipient_incoming: dict[tuple[int, int], int] = {}
@@ -181,7 +181,7 @@ def _deterministic_fallback(*, candidates: list[Candidate], stocks: dict[tuple[i
             procurement_rows.append({"facility_id": facility_id, "medicine_id": medicine_id,
                                      "medicine_code": medicine.code, "packs": packs,
                                      "qty_units": packs * medicine.pack_size})
-    return {"snapshot_id": snapshot, "milp_run_timestamp": run_at,
+    return {"run_id": run_id, "snapshot_id": snapshot, "milp_run_timestamp": run_at,
             "horizon_days": HORIZON_DAYS, "solver": "deterministic_heuristic_fallback",
             "fallback_reason": reason, "objective_value": None, "transfers": transfer_rows,
             "procurement": procurement_rows, "why_not_log": why_not}
@@ -192,12 +192,16 @@ def solve_optimizer(db: Session, *, current_date: date | None = None,
     """Return global transfer plan, procurement quantities, and complete rejection log."""
     today = current_date or date.today()
     snapshot = snapshot_id or f"SNAP-OPT-{uuid4().hex[:10].upper()}"
+    run_id = f"RUN-{uuid4().hex[:12].upper()}"
     run_at = datetime.now(timezone.utc)
     facilities = db.query(models.Facility).order_by(models.Facility.id).all()
     medicines = db.query(models.Medicine).order_by(models.Medicine.id).all()
     routes = db.query(models.Route).order_by(models.Route.from_id, models.Route.to_id).all()
     batches = db.query(models.Batch).order_by(models.Batch.expiry_date, models.Batch.id).all()
     stocks = _stock_map(db)
+    batches_by_pair: dict[tuple[int, int], list[models.Batch]] = {}
+    for batch in batches:
+        batches_by_pair.setdefault((batch.facility_id, batch.medicine_id), []).append(batch)
     _validate_network(medicines, routes, batches, stocks)
     facility_by_id = {row.id: row for row in facilities}
     medicine_by_id = {row.id: row for row in medicines}
@@ -218,7 +222,7 @@ def solve_optimizer(db: Session, *, current_date: date | None = None,
             seen_medicines.add(medicine.id)
             donor = stocks.get((route.from_id, medicine.id))
             recipient = stocks.get((route.to_id, medicine.id))
-            recipient_batches = [row for row in batches if row.facility_id == route.to_id and row.medicine_id == medicine.id]
+            recipient_batches = batches_by_pair.get((route.to_id, medicine.id), [])
             candidate_id = f"{route.from_id}:{route.to_id}:{medicine.id}:{batch.batch_id or batch.batch_number}"
             rejection = _candidate_rejection(route, batch, medicine, destination, donor, recipient,
                                              recipient_batches, today)
@@ -312,10 +316,12 @@ def solve_optimizer(db: Session, *, current_date: date | None = None,
     except Exception as exc:
         return _deterministic_fallback(candidates=eligible, stocks=stocks, medicines=medicine_by_id,
                                        routes=routes, why_not=why_not, snapshot=snapshot, run_at=run_at,
+                                       run_id=run_id,
                                        reason=f"MILP solver error: {type(exc).__name__}")
     if solve_status != "Optimal":
         return _deterministic_fallback(candidates=eligible, stocks=stocks, medicines=medicine_by_id,
                                        routes=routes, why_not=why_not, snapshot=snapshot, run_at=run_at,
+                                       run_id=run_id,
                                        reason=f"MILP solver status: {solve_status}")
 
     transfers: list[dict[str, Any]] = []
@@ -359,7 +365,7 @@ def solve_optimizer(db: Session, *, current_date: date | None = None,
                                      "medicine_code": medicine_by_id[medicine_id].code,
                                      "packs": packs, "qty_units": packs * medicine_by_id[medicine_id].pack_size})
 
-    return {"snapshot_id": snapshot, "milp_run_timestamp": run_at,
+    return {"run_id": run_id, "snapshot_id": snapshot, "milp_run_timestamp": run_at,
             "horizon_days": HORIZON_DAYS, "solver": "PuLP/HiGHS",
             "objective_value": round(float(pulp.value(problem.objective) or 0), 2),
             "transfers": transfers, "procurement": procurement_rows,

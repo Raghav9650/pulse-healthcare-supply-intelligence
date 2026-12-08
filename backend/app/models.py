@@ -291,6 +291,17 @@ class ForecastCache(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
 
 
+class OptimizerRun(Base):
+    __tablename__ = "optimizer_runs"
+
+    id = Column(Integer, primary_key=True)
+    run_id = Column(String(40), nullable=False, unique=True, index=True)
+    snapshot_id = Column(String(100), nullable=False, unique=True, index=True)
+    run_timestamp = Column(String(40), nullable=False)
+    plan_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
 class BackstopShipment(Base):
     __tablename__ = "backstop_shipments"
     id = Column(Integer, primary_key=True)
@@ -305,7 +316,7 @@ def _append_only(mapper, connection, target):
     raise ValueError(f"{target.__class__.__name__} rows are append-only")
 
 
-for _immutable_model in (AuditLog, TransferApproval, CreditLedger, BackstopShipment):
+for _immutable_model in (AuditLog, TransferApproval, CreditLedger, BackstopShipment, OptimizerRun):
     sqlalchemy_event.listen(_immutable_model, "before_update", _append_only)
     sqlalchemy_event.listen(_immutable_model, "before_delete", _append_only)
 

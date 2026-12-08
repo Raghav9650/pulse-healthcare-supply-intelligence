@@ -3,7 +3,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
@@ -11,6 +11,7 @@ from .database import engine, Base, SessionLocal, upgrade_sqlite_schema
 from . import models
 from .seed import seed_canonical_network, seed_failure_injections
 from .api import facilities, inventory, transfers, milp, forecast, ledger, optimizer, integrity, forecaster, governance, copilot, stream, simulation
+from .api.deps import get_current_user_dep
 
 logger = logging.getLogger("uvicorn.error")
 _POSTGRES_STARTUP_LOCK_ID = 0x50554C534532
@@ -85,7 +86,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["Content-Type", "X-User-Id", "X-User-Role"],
+    allow_headers=["Authorization", "Content-Type", "X-User-Id", "X-User-Role"],
 )
 
 
@@ -96,16 +97,17 @@ def health():
 
 
 # Mount routers
-app.include_router(facilities.router, prefix="/api/v1")
-app.include_router(inventory.router, prefix="/api/v1")
-app.include_router(transfers.router, prefix="/api/v1")
-app.include_router(milp.router, prefix="/api/v1")
-app.include_router(forecast.router, prefix="/api/v1")
-app.include_router(ledger.router, prefix="/api/v1")
-app.include_router(optimizer.router, prefix="/api/v1")
-app.include_router(integrity.router, prefix="/api/v1")
-app.include_router(forecaster.router, prefix="/api/v1")
-app.include_router(governance.router, prefix="/api/v1")
-app.include_router(copilot.router, prefix="/api/v1")
-app.include_router(stream.router, prefix="/api/v1")
-app.include_router(simulation.router, prefix="/api/v1")
+_api_dependencies = [Depends(get_current_user_dep)]
+app.include_router(facilities.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(inventory.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(transfers.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(milp.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(forecast.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(ledger.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(optimizer.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(integrity.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(forecaster.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(governance.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(copilot.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(stream.router, prefix="/api/v1", dependencies=_api_dependencies)
+app.include_router(simulation.router, prefix="/api/v1", dependencies=_api_dependencies)

@@ -74,8 +74,66 @@ def test_forecast_uses_district_prior_and_returns_ordered_quantiles(db):
     assert all(p.p10 <= p.p50 <= p.p90 <= p.p99 for p in series.points)
 
 
+def test_intermittent_forecast_uses_named_estimator_and_empirical_quantiles(db):
+    today = date.today()
+    facility = db.query(models.Facility).filter_by(facility_code="A").one()
+    medicine = db.query(models.Medicine).filter_by(code="X").one()
+    db.query(models.StockEvent).filter_by(
+        facility_id=facility.id, medicine_id=medicine.id,
+    ).delete()
+    for offset in [*range(89, 29, -3), *range(29, -1, -3)]:
+        day = today - timedelta(days=offset)
+        db.add(models.StockEvent(
+            event_key=f"croston-{offset}", stockcard_id="A-X",
+            facility_id=facility.id, medicine_id=medicine.id,
+            event_timestamp=datetime.combine(day, datetime.min.time()),
+            effective_date=day, event_type="dispense", qty_units=-12,
+        ))
+    db.commit()
+
+    series = generate_forecast(
+        db,
+        ForecasterRequest(facility_id=facility.id, medicine_id=medicine.id,
+                          horizon_days=1, current_date=today),
+    ).series[0]
+
+    assert series.model == "intermittent_croston"
+    assert (series.points[0].p10, series.points[0].p50,
+            series.points[0].p90, series.points[0].p99) == (0, 0, 12, 12)
+
+
+def test_declining_intermitent_forecast_uses_tsb_estimator(db):
+    today = date.today()
+    facility = db.query(models.Facility).filter_by(facility_code="A").one()
+    medicine = db.query(models.Medicine).filter_by(code="X").one()
+    db.query(models.StockEvent).filter_by(
+        facility_id=facility.id, medicine_id=medicine.id,
+    ).delete()
+    offsets = [*range(89, 29, -2), *range(29, 19, -2)]
+    for offset in offsets:
+        day = today - timedelta(days=offset)
+        db.add(models.StockEvent(
+            event_key=f"tsb-{offset}", stockcard_id="A-X",
+            facility_id=facility.id, medicine_id=medicine.id,
+            event_timestamp=datetime.combine(day, datetime.min.time()),
+            effective_date=day, event_type="dispense", qty_units=-12,
+        ))
+    db.commit()
+
+    series = generate_forecast(
+        db,
+        ForecasterRequest(facility_id=facility.id, medicine_id=medicine.id,
+                          horizon_days=1, current_date=today),
+    ).series[0]
+
+    assert series.model == "intermittent_tsb"
+
+
 def test_forced_forecast_timeout_returns_success_cache(db, monkeypatch):
     import app.api.forecaster as endpoint
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "true")
+    monkeypatch.delenv("VERCEL", raising=False)
     app = FastAPI()
     app.include_router(forecaster_router, prefix="/api/v1")
     app.dependency_overrides[get_db_session] = lambda: db
@@ -83,11 +141,12 @@ def test_forced_forecast_timeout_returns_success_cache(db, monkeypatch):
     medicine = db.query(models.Medicine).filter_by(code="X").one()
     body = {"facility_id": facility.id, "medicine_id": medicine.id,
             "horizon_days": 3, "current_date": date.today().isoformat()}
+    headers = {"X-User-Id": "pharmacist-1", "X-User-Role": "pharmacist"}
     with TestClient(app) as client:
-        successful = client.post("/api/v1/forecaster/run", json=body)
+        successful = client.post("/api/v1/forecaster/run", json=body, headers=headers)
         assert successful.status_code == 200
         monkeypatch.setattr(endpoint, "generate_forecast", lambda *_: (_ for _ in ()).throw(TimeoutError("forced")))
-        fallback = client.post("/api/v1/forecaster/run", json=body)
+        fallback = client.post("/api/v1/forecaster/run", json=body, headers=headers)
     assert fallback.status_code == 200
     payload = fallback.json()
     assert payload["fallback_used"] is True

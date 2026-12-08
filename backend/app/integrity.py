@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from math import exp, erfc, pi, sqrt
 from statistics import variance
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -141,17 +142,38 @@ def recover_demand(events: list[models.StockEvent], *, intermittent: bool,
 
 
 def substitute_adjusted_shortage(db: Session, facility_id: int, medicine_id: int,
-                                 demand_units: float) -> float:
+                                 demand_units: float, *,
+                                 stock_map: dict[tuple[int, int], models.Stock] | None = None,
+                                 substitutes_by_medicine: dict[int, list[models.ATCSubstitute]] | None = None,
+                                 medicine_by_id: dict[int, models.Medicine] | None = None) -> float:
     """Subtract available, clinically-equivalent substitute stock from gross shortage."""
-    stock = db.query(models.Stock).filter_by(facility_id=facility_id, medicine_id=medicine_id).first()
+    stock = (
+        stock_map.get((facility_id, medicine_id))
+        if stock_map is not None
+        else db.query(models.Stock).filter_by(facility_id=facility_id, medicine_id=medicine_id).first()
+    )
     own = stock.on_hand if stock else 0
     shortage = max(0.0, demand_units - own)
     if not shortage:
         return 0.0
-    substitutes = db.query(models.ATCSubstitute).filter_by(medicine_id=medicine_id).all()
+    substitutes = (
+        substitutes_by_medicine.get(medicine_id, [])
+        if substitutes_by_medicine is not None
+        else db.query(models.ATCSubstitute).filter_by(medicine_id=medicine_id).all()
+    )
     for link in substitutes:
-        sub_stock = db.query(models.Stock).filter_by(facility_id=facility_id, medicine_id=link.substitute_medicine_id).first()
-        sub_medicine = db.get(models.Medicine, link.substitute_medicine_id)
+        sub_stock = (
+            stock_map.get((facility_id, link.substitute_medicine_id))
+            if stock_map is not None
+            else db.query(models.Stock).filter_by(
+                facility_id=facility_id, medicine_id=link.substitute_medicine_id,
+            ).first()
+        )
+        sub_medicine = (
+            medicine_by_id.get(link.substitute_medicine_id)
+            if medicine_by_id is not None
+            else db.get(models.Medicine, link.substitute_medicine_id)
+        )
         if not sub_stock or not sub_medicine:
             continue
         sub_demand = sub_stock.daily_use * 14

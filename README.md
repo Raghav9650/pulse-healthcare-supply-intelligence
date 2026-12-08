@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?style=flat-square)](https://www.sqlalchemy.org/)
 [![PuLP](https://img.shields.io/badge/MILP-PuLP%20%2B%20HiGHS-0EA5E9?style=flat-square)](https://coin-or.github.io/pulp/)
-[![Tests](https://img.shields.io/badge/tests-28%20passing-2EA44F?style=flat-square)](#verification)
+[![Tests](https://img.shields.io/badge/tests-44%20passing-2EA44F?style=flat-square)](#verification)
 [![License](https://img.shields.io/badge/license-MIT-3B82F6?style=flat-square)](#license)
 
   <sub>
@@ -286,7 +286,7 @@ flowchart TD
 | **Statistics** | NumPy, deterministic models (Croston, TSB, Tobit, truncated Poisson) |
 | **Database** | SQLite by default (WAL); PostgreSQL via `DATABASE_URL` |
 | **Realtime** | Server-Sent Events |
-| **Testing** | pytest 8 + httpx / TestClient (24 tests) |
+| **Testing** | pytest 8 + httpx / TestClient (44 tests) |
 
 ---
 
@@ -305,7 +305,7 @@ cd backend
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+APP_ENV=development DEMO_AUTH_ENABLED=true uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 On first start the backend:
@@ -338,7 +338,7 @@ Switch roles in the header (top-right):
 | `user_admin_1` | Admin · Regional | first sign-off, admin views |
 | `user_admin_2` | Admin · National | second distinct sign-off |
 
-> The role switcher is a demo affordance. Authorization checks are enforced server-side on every request.
+> The role switcher uses simulated headers only in local development. Production uses Supabase Auth tokens; Neon remains the application database. Gmail sign-in requires Google OAuth credentials in a separate Supabase Auth project.
 
 ---
 
@@ -349,6 +349,12 @@ Switch roles in the header (top-right):
 | `DATABASE_URL` | `sqlite:///./app.db` | SQLAlchemy connection string. Use PostgreSQL in production. |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` in development; same-origin in production | Backend base URL used by the typed frontend client. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated browser origins for cross-origin frontend deployments. Vercel deployment and production hostnames are also included automatically. |
+| `APP_ENV` | `production` | Set to `development` or `demo` only for local/demo identity headers. |
+| `DEMO_AUTH_ENABLED` | `false` | Must be `true` with a local/demo `APP_ENV` to accept simulated identity headers. Always rejected on Vercel. |
+| `SUPABASE_URL` | unset | Supabase Auth project URL used by the backend to verify access tokens. |
+| `SUPABASE_PUBLISHABLE_KEY` | unset | Public Supabase key used only for legacy shared-secret token verification. Never use a service-role key. |
+| `NEXT_PUBLIC_SUPABASE_URL` | unset | Supabase Auth project URL used by the browser sign-in client. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset | Public Supabase publishable key used by the browser sign-in client. |
 
 **PostgreSQL example:**
 
@@ -360,7 +366,7 @@ export DATABASE_URL="postgresql://user:pass@localhost:5432/pulse"
 
 ## Deployment
 
-The repository includes Vercel Services routing for the Next.js frontend and FastAPI backend in one deployment. Set `DATABASE_URL` to the Supabase PostgreSQL connection string in the Vercel project environment, and install dependencies from `backend/requirements.txt`. Keep the `.env.example` files as templates only; never commit credentials.
+The repository includes Vercel Services routing for the Next.js frontend and FastAPI backend in one deployment. Set `DATABASE_URL` to the Neon PostgreSQL connection string in the Vercel project environment. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for sign-in; Supabase is used only for identity, not application data. Install dependencies from `backend/requirements.txt`. Keep the `.env.example` files as templates only; never commit credentials.
 
 For local development, leave `DATABASE_URL` unset to use SQLite and run the backend and frontend separately. In production, the frontend uses same-origin `/api/*` and `/health` routes through `vercel.json`; set `NEXT_PUBLIC_API_URL` only when hosting the API on a separate domain.
 
@@ -371,7 +377,7 @@ npm run build
 
 Set `DATABASE_URL` to a managed PostgreSQL instance. SQLite works for a single-instance demo but is not suitable for multi-replica production.
 
-> Before a public deployment, replace the header-based demo RBAC with real authentication and restrict CORS to your frontend origin.
+> Configure Google as an OAuth provider in Supabase Auth. Add `https://<project-ref>.supabase.co/auth/v1/callback` to the Google OAuth client’s authorized redirect URIs, and allow the deployed `https://<domain>/login` URL in Supabase Auth’s redirect URL list. Store the Google OAuth client secret only in the Supabase dashboard. The backend accepts only verified Supabase access tokens and maps the server-controlled `app_metadata.role` claim (default: `pharmacist`). Never put a Supabase service-role key in the browser or repository.
 
 ---
 
@@ -423,7 +429,7 @@ curl -s -X POST http://localhost:8000/api/v1/optimizer/solve \
 ```bash
 # Backend
 cd backend
-.venv/bin/python -m pytest -q --tb=short      # 24 passed
+.venv/bin/python -m pytest -q --tb=short      # 44 passed
 .venv/bin/python -m compileall -q app         # clean
 
 # Frontend
@@ -514,13 +520,13 @@ healthcare/
 
 ## Limitations & roadmap
 
-- Demo RBAC uses headers (`X-User-Id` / `X-User-Role`), not production SSO or JWT.
+- Local/demo RBAC uses simulated headers (`X-User-Id` / `X-User-Role`); production and Vercel reject them. Production verifies Supabase Auth JWTs. Application data stays in Neon.
 - SQLite is the default demo store; PostgreSQL is supported but full Alembic migration history is not yet included.
 - Forecasting is deterministic statistical modelling; scipy and LightGBM are optional and may need platform wheels.
 - Chaos replay is a synthetic simulator, not a real-time digital twin.
 - ESLint is not configured yet; TypeScript and the production build are clean.
 
-**Next:** real authentication, Alembic migrations, vehicle routing and time windows, multi-depot procurement costs, and live DHIS2 / stockcard connectors.
+**Next:** configure the production Google OAuth provider and account roles, Alembic migrations, vehicle routing and time windows, multi-depot procurement costs, and live DHIS2 / stockcard connectors.
 
 ---
 

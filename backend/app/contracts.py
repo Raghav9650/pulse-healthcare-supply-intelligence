@@ -122,6 +122,7 @@ class ProcurementProposal(Contract):
 
 
 class OptimizerResponse(Contract):
+    run_id: str
     snapshot_id: str
     milp_run_timestamp: datetime
     horizon_days: int
@@ -187,8 +188,7 @@ class CopilotQuery(Contract):
     model_config = ConfigDict(extra="forbid", strict=False)
     query: str = Field(min_length=1, max_length=2000)
     action: Literal["query", "what_if", "approve_transfer", "override_policy"] = "query"
-    snapshot_id: str = Field(min_length=1, max_length=100)
-    milp_run_timestamp: datetime
+    run_id: str = Field(min_length=1, max_length=40)
     confirmed: bool = False
     transfer_id: str | None = Field(default=None, max_length=100)
     reason_code: str | None = Field(default=None, max_length=80)

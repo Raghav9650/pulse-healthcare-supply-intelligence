@@ -1,4 +1,5 @@
 """Transfers API routes with dual signoff and WhyNotLog."""
+import json
 from typing import List
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..api.deps import get_db_session, get_current_user_dep
+from ..governance import AUTHORIZED, require_role
 
 router = APIRouter(tags=["transfers"])
 
@@ -24,17 +26,66 @@ def create_transfer(
     db: Session = Depends(get_db_session),
     current_user: dict = Depends(get_current_user_dep),
 ):
+    require_role(current_user, AUTHORIZED)
+    if payload.from_facility_id == payload.to_facility_id:
+        raise HTTPException(status_code=422, detail="Source and destination facilities must differ")
+    for facility_id in (payload.from_facility_id, payload.to_facility_id):
+        if db.get(models.Facility, facility_id) is None:
+            raise HTTPException(status_code=404, detail=f"Facility {facility_id} not found")
+    medicine = db.get(models.Medicine, payload.medicine_id)
+    if medicine is None:
+        raise HTTPException(status_code=404, detail="Medicine not found")
+    if medicine.pack_size <= 0 or payload.quantity != payload.packs * medicine.pack_size:
+        raise HTTPException(status_code=422, detail="Transfer quantity must equal packs multiplied by pack size")
+    if payload.batch_id:
+        batch = db.query(models.Batch).filter_by(batch_id=payload.batch_id).first()
+        if batch is None or batch.facility_id != payload.from_facility_id or batch.medicine_id != payload.medicine_id:
+            raise HTTPException(status_code=422, detail="Batch must belong to the source facility and medicine")
+        available = batch.qty_units if batch.qty_units is not None else batch.quantity
+        if batch.is_expired or batch.expiry_date <= models.utcnow() or available < payload.quantity:
+            raise HTTPException(status_code=409, detail="Selected batch is expired or has insufficient quantity")
+
+    snapshot_id = None
+    milp_run_id = None
+    transfer_id = f"TR-{uuid4().hex[:12].upper()}"
+    if payload.optimizer_run_id:
+        optimizer_run = db.query(models.OptimizerRun).filter_by(run_id=payload.optimizer_run_id).first()
+        if optimizer_run is None:
+            raise HTTPException(status_code=404, detail="Optimizer run not found")
+        plan = json.loads(optimizer_run.plan_json)
+        proposal = next(
+            (row for row in plan["transfers"] if row["transfer_id"] == payload.proposal_id),
+            None,
+        )
+        if proposal is None or (
+            proposal["from_id"] != payload.from_facility_id
+            or proposal["to_id"] != payload.to_facility_id
+            or proposal["medicine_id"] != payload.medicine_id
+            or proposal["qty_units"] != payload.quantity
+            or proposal["packs"] != payload.packs
+            or proposal["batch_id"] != payload.batch_id
+        ):
+            raise HTTPException(status_code=409, detail="Transfer fields do not match the recorded optimizer proposal")
+        if db.query(models.Transfer.id).filter_by(transfer_id=payload.proposal_id).first():
+            raise HTTPException(status_code=409, detail="Optimizer proposal has already been converted to a transfer")
+        transfer_id = payload.proposal_id
+        snapshot_id = optimizer_run.snapshot_id
+        milp_run_id = optimizer_run.run_id
+
     obj = models.Transfer(
-        transfer_id=f"TR-{uuid4().hex[:12].upper()}",
+        transfer_id=transfer_id,
         from_facility_id=payload.from_facility_id,
         to_facility_id=payload.to_facility_id,
         medicine_id=payload.medicine_id,
         quantity=payload.quantity,
         packs=payload.packs,
+        batch_id=payload.batch_id,
         objective_score=payload.objective_score,
         reason=payload.reason,
         state=models.TransferState.pending,
         created_by=current_user["id"],
+        snapshot_id=snapshot_id,
+        milp_run_id=milp_run_id,
     )
     db.add(obj)
     db.flush()
@@ -46,50 +97,7 @@ def create_transfer(
             user_role=current_user["role"],
             transfer_id=obj.id,
             detail=f"Proposed transfer {obj.transfer_id}: {payload.quantity} units",
-            snapshot_id="SNAP-UI-001",
-        )
-    )
-    db.commit()
-    db.refresh(obj)
-    return obj
-
-
-@router.patch("/transfers/{transfer_id}", response_model=schemas.TransferOut)
-def update_transfer(
-    transfer_id: str,
-    payload: schemas.TransferUpdate,
-    db: Session = Depends(get_db_session),
-    current_user: dict = Depends(get_current_user_dep),
-):
-    obj = (
-        db.query(models.Transfer)
-        .filter(models.Transfer.transfer_id == transfer_id)
-        .first()
-    )
-    if not obj:
-        raise HTTPException(status_code=404, detail="Transfer not found")
-
-    update_data = payload.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(obj, field, value)
-
-    # Dual signoff enforcement: both approvers must be distinct and not pharmacist for override
-    if obj.state in (models.TransferState.approved, models.TransferState.blocked):
-        approvers = {obj.approved_by_1, obj.approved_by_2} - {None}
-        if len(approvers) < 2:
-            raise HTTPException(
-                status_code=403,
-                detail="Dual signoff required: two distinct approvers needed",
-            )
-
-    db.add(
-        models.AuditLog(
-            event_type="transfer_updated",
-            user_id=current_user["id"],
-            user_role=current_user["role"],
-            transfer_id=obj.id,
-            detail=f"Updated transfer {transfer_id}: {update_data}",
-            snapshot_id="SNAP-UI-001",
+            snapshot_id=snapshot_id,
         )
     )
     db.commit()
