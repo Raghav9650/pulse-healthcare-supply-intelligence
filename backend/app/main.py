@@ -13,7 +13,7 @@ from .seed import seed_canonical_network, seed_failure_injections
 from .api import facilities, inventory, transfers, milp, forecast, ledger, optimizer, integrity, forecaster, governance, copilot, stream, simulation
 
 logger = logging.getLogger("uvicorn.error")
-_POSTGRES_STARTUP_LOCK_ID = 0x50554C53
+_POSTGRES_STARTUP_LOCK_ID = 0x50554C534532
 
 
 def _seed_network() -> None:
