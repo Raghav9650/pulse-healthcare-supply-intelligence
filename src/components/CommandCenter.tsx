@@ -98,16 +98,25 @@ export default function CommandCenter() {
     setNetworkLoading(true);
     const seq = ++refreshSeq.current;
     try {
-      const results = await Promise.allSettled([
-        api.facilities(activeRole), api.medicines(activeRole), api.stock(activeRole), api.batches(activeRole),
-        api.transfers(activeRole), api.alerts(activeRole), api.auditLogs(activeRole), api.credits(activeRole),
-      ]);
+      const requests: Array<() => Promise<unknown>> = [
+        () => api.facilities(activeRole), () => api.medicines(activeRole), () => api.stock(activeRole), () => api.batches(activeRole),
+        () => api.transfers(activeRole), () => api.alerts(activeRole), () => api.auditLogs(activeRole), () => api.credits(activeRole),
+      ];
+      const results: PromiseSettledResult<unknown>[] = new Array(requests.length);
+      let nextRequest = 0;
+      const loadRequests = async () => {
+        while (nextRequest < requests.length) {
+          const index = nextRequest++;
+          [results[index]] = await Promise.allSettled([requests[index]()]);
+        }
+      };
+      await Promise.all([loadRequests(), loadRequests()]);
       if (seq !== refreshSeq.current) return;
       const names = ["facilities", "medicines", "stock", "batches", "transfers", "alerts", "audit logs", "credit ledger"];
       const errors = results.flatMap((result, index) => result.status === "rejected" ? [`${names[index]}: ${result.reason instanceof Error ? result.reason.message : "request failed"}`] : []);
       const get = <T,>(index: number, fallback: T): T => results[index].status === "fulfilled" ? results[index].value as T : fallback;
-      setNetwork(previous => ({ facilities: get(0, []), medicines: get(1, []), stock: get(2, []), batches: get(3, []),
-        transfers: get(4, []), alerts: get(5, []), audit: get(6, []), credits: get(7, []), optimizer: previous.optimizer }));
+      setNetwork(previous => ({ facilities: get(0, previous.facilities), medicines: get(1, previous.medicines), stock: get(2, previous.stock), batches: get(3, previous.batches),
+        transfers: get(4, previous.transfers), alerts: get(5, previous.alerts), audit: get(6, previous.audit), credits: get(7, previous.credits), optimizer: previous.optimizer }));
       setNetworkError(errors.join(" · "));
       setLastRefreshAt(new Date());
 
