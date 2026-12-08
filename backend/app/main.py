@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
-from sqlalchemy.engine import Connection
 
 from .database import engine, Base, SessionLocal, upgrade_sqlite_schema
 from . import models
@@ -17,9 +16,14 @@ logger = logging.getLogger("uvicorn.error")
 _POSTGRES_STARTUP_LOCK_ID = 0x50554C53
 
 
-def _seed_network(bind: Connection | None = None) -> None:
-    db = SessionLocal(bind=bind)
+def _seed_network() -> None:
+    db = SessionLocal()
     try:
+        if engine.dialect.name == "postgresql":
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                {"lock_id": _POSTGRES_STARTUP_LOCK_ID},
+            )
         facility_count = db.query(models.Facility).count()
         if facility_count == 0:
             seed_canonical_network(db)
@@ -35,33 +39,18 @@ def _seed_network(bind: Connection | None = None) -> None:
 def _initialize_database() -> None:
     # Upgrade pre-existing SQLite files before ensuring the full schema.
     upgrade_sqlite_schema()
-    if engine.dialect.name != "postgresql":
-        Base.metadata.create_all(bind=engine)
-        logger.info("Database tables ensured via Base.metadata.create_all")
-        _seed_network()
-        return
-
-    # Vercel can start multiple instances at once; PostgreSQL enum/table DDL is
-    # not safe when concurrent create_all calls race.
-    with engine.connect() as connection:
-        connection.execute(
-            text("SELECT pg_advisory_lock(:lock_id)"),
-            {"lock_id": _POSTGRES_STARTUP_LOCK_ID},
-        )
-        connection.commit()
-        try:
-            Base.metadata.create_all(bind=connection)
-            logger.info("Database tables ensured via Base.metadata.create_all")
-            _seed_network(bind=connection)
-        finally:
-            connection.rollback()
-            unlocked = connection.execute(
-                text("SELECT pg_advisory_unlock(:lock_id)"),
+    if engine.dialect.name == "postgresql":
+        # Transaction-scoped lock serializes DDL across concurrent serverless startups.
+        with engine.begin() as connection:
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_id)"),
                 {"lock_id": _POSTGRES_STARTUP_LOCK_ID},
-            ).scalar_one()
-            connection.commit()
-            if not unlocked:
-                raise RuntimeError("PostgreSQL startup advisory lock was not held")
+            )
+            Base.metadata.create_all(bind=connection)
+    else:
+        Base.metadata.create_all(bind=engine)
+    logger.info("Database tables ensured via Base.metadata.create_all")
+    _seed_network()
 
 
 @asynccontextmanager

@@ -61,24 +61,20 @@ def test_database_url_normalization(configured_url, expected_url):
 def test_postgresql_startup_serializes_schema_and_seed(monkeypatch, schema_fails):
     operations = []
 
-    class FakeResult:
-        def scalar_one(self):
-            return True
-
     class FakeConnection:
         def execute(self, statement, parameters):
             operations.append(str(statement))
-            return FakeResult()
-
-        def commit(self):
-            pass
-
-        def rollback(self):
-            pass
 
     class FakeSession:
+        def execute(self, statement, parameters):
+            operations.append(str(statement))
+
+        def query(self, model):
+            operations.append("query")
+            return SimpleNamespace(count=lambda: 1)
+
         def close(self):
-            pass
+            operations.append("close")
 
     def create_all(bind):
         operations.append("create_all")
@@ -86,33 +82,34 @@ def test_postgresql_startup_serializes_schema_and_seed(monkeypatch, schema_fails
             raise RuntimeError("schema creation failed")
 
     @contextmanager
-    def connect():
+    def begin():
         yield FakeConnection()
 
     monkeypatch.setattr(app_main, "engine", SimpleNamespace(
         dialect=SimpleNamespace(name="postgresql"),
-        connect=connect,
+        begin=begin,
     ))
     monkeypatch.setattr(app_main, "upgrade_sqlite_schema", lambda: None)
     monkeypatch.setattr(app_main.Base.metadata, "create_all", create_all)
-    monkeypatch.setattr(app_main, "SessionLocal", lambda bind=None: FakeSession())
-    monkeypatch.setattr(app_main, "_seed_network", lambda bind=None: operations.append("seed"))
+    monkeypatch.setattr(app_main, "SessionLocal", lambda: FakeSession())
+    monkeypatch.setattr(app_main, "seed_failure_injections", lambda db: operations.append("seed"))
 
     if schema_fails:
         with pytest.raises(RuntimeError, match="schema creation failed"):
             app_main._initialize_database()
         assert operations == [
-            "SELECT pg_advisory_lock(:lock_id)",
+            "SELECT pg_advisory_xact_lock(:lock_id)",
             "create_all",
-            "SELECT pg_advisory_unlock(:lock_id)",
         ]
     else:
         app_main._initialize_database()
         assert operations == [
-            "SELECT pg_advisory_lock(:lock_id)",
+            "SELECT pg_advisory_xact_lock(:lock_id)",
             "create_all",
+            "SELECT pg_advisory_xact_lock(:lock_id)",
+            "query",
             "seed",
-            "SELECT pg_advisory_unlock(:lock_id)",
+            "close",
         ]
 
 
