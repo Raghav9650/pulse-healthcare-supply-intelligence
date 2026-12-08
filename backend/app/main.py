@@ -25,7 +25,13 @@ from .api import (
     transfers,
 )
 from .api.deps import get_current_user_dep
-from .database import Base, SessionLocal, engine, upgrade_sqlite_schema
+from .database import (
+    Base,
+    SessionLocal,
+    engine,
+    require_deployment_database_url,
+    upgrade_sqlite_schema,
+)
 from .seed import seed_canonical_network, seed_failure_injections
 
 logger = logging.getLogger("uvicorn.error")
@@ -53,6 +59,10 @@ def _seed_network() -> None:
 
 
 def _initialize_database() -> None:
+    require_deployment_database_url(
+        os.getenv("DATABASE_URL"),
+        is_vercel=bool(os.getenv("VERCEL")),
+    )
     # Upgrade pre-existing SQLite files before ensuring the full schema.
     upgrade_sqlite_schema()
     if engine.dialect.name == "postgresql":

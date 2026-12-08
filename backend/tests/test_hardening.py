@@ -22,7 +22,12 @@ from app.api.inventory import router as inventory_router
 from app.api.optimizer import router as optimizer_router
 from app.api.transfers import router as transfers_router
 from app.contracts import IntegrityRunResponse, OptimizerResponse
-from app.database import DATABASE_URL, engine, normalize_database_url
+from app.database import (
+    DATABASE_URL,
+    engine,
+    normalize_database_url,
+    require_deployment_database_url,
+)
 from app.integrity import run_integrity
 from app.optimizer import solve_optimizer
 from app.seed import seed_canonical_network
@@ -63,6 +68,15 @@ def test_application_sqlite_connections_enable_wal_and_foreign_keys():
 )
 def test_database_url_normalization(configured_url, expected_url):
     assert normalize_database_url(configured_url) == expected_url
+
+
+def test_vercel_requires_a_persistent_database_url():
+    with pytest.raises(RuntimeError, match="DATABASE_URL must be configured"):
+        require_deployment_database_url(None, is_vercel=True)
+
+
+def test_local_database_keeps_sqlite_fallback():
+    require_deployment_database_url(None, is_vercel=False)
 
 
 def test_demo_identity_headers_fail_closed_outside_explicit_local_mode(monkeypatch):

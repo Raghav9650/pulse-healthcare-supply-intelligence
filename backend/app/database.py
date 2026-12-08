@@ -21,6 +21,12 @@ def normalize_database_url(database_url: str | None) -> str:
     return database_url
 
 
+def require_deployment_database_url(database_url: str | None, *, is_vercel: bool) -> None:
+    """Prevent Vercel from silently starting with ephemeral SQLite storage."""
+    if is_vercel and not database_url:
+        raise RuntimeError("DATABASE_URL must be configured for Vercel deployments.")
+
+
 DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL"))
 
 is_sqlite = DATABASE_URL.startswith("sqlite:")
