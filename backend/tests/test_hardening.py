@@ -1,4 +1,6 @@
+from contextlib import contextmanager
 from datetime import date
+from types import SimpleNamespace
 
 import pulp
 import pytest
@@ -8,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import main as app_main
 from app import models
 from app.database import DATABASE_URL, engine, normalize_database_url
 from app.api.deps import get_db_session
@@ -52,6 +55,65 @@ def test_application_sqlite_connections_enable_wal_and_foreign_keys():
 )
 def test_database_url_normalization(configured_url, expected_url):
     assert normalize_database_url(configured_url) == expected_url
+
+
+@pytest.mark.parametrize("schema_fails", [False, True])
+def test_postgresql_startup_serializes_schema_and_seed(monkeypatch, schema_fails):
+    operations = []
+
+    class FakeResult:
+        def scalar_one(self):
+            return True
+
+    class FakeConnection:
+        def execute(self, statement, parameters):
+            operations.append(str(statement))
+            return FakeResult()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    class FakeSession:
+        def close(self):
+            pass
+
+    def create_all(bind):
+        operations.append("create_all")
+        if schema_fails:
+            raise RuntimeError("schema creation failed")
+
+    @contextmanager
+    def connect():
+        yield FakeConnection()
+
+    monkeypatch.setattr(app_main, "engine", SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql"),
+        connect=connect,
+    ))
+    monkeypatch.setattr(app_main, "upgrade_sqlite_schema", lambda: None)
+    monkeypatch.setattr(app_main.Base.metadata, "create_all", create_all)
+    monkeypatch.setattr(app_main, "SessionLocal", lambda bind=None: FakeSession())
+    monkeypatch.setattr(app_main, "_seed_network", lambda bind=None: operations.append("seed"))
+
+    if schema_fails:
+        with pytest.raises(RuntimeError, match="schema creation failed"):
+            app_main._initialize_database()
+        assert operations == [
+            "SELECT pg_advisory_lock(:lock_id)",
+            "create_all",
+            "SELECT pg_advisory_unlock(:lock_id)",
+        ]
+    else:
+        app_main._initialize_database()
+        assert operations == [
+            "SELECT pg_advisory_lock(:lock_id)",
+            "create_all",
+            "seed",
+            "SELECT pg_advisory_unlock(:lock_id)",
+        ]
 
 
 def test_governance_and_substitution_tables_have_canonical_columns():

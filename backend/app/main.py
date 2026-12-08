@@ -1,17 +1,12 @@
-"""FastAPI application for Last-Mile Healthcare Supply Intelligence.
-
-Safe startup hook:
-  1. Base.metadata.create_all(bind=engine) first (when models are imported)
-  2. If seed_canonical_network is defined and facilities table is empty,
-     automatically call seed_canonical_network()
-  3. Guarded with explicit checks so early scaffolding never fails startup.
-"""
+"""FastAPI application and database startup for healthcare supply intelligence."""
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.engine import Connection
 
 from .database import engine, Base, SessionLocal, upgrade_sqlite_schema
 from . import models
@@ -19,28 +14,60 @@ from .seed import seed_canonical_network, seed_failure_injections
 from .api import facilities, inventory, transfers, milp, forecast, ledger, optimizer, integrity, forecaster, governance, copilot, stream, simulation
 
 logger = logging.getLogger("uvicorn.error")
+_POSTGRES_STARTUP_LOCK_ID = 0x50554C53
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Upgrade pre-existing SQLite files, ensure the full schema, then seed only an
-    # empty facility network. Schema or seed failures must prevent a false healthy startup.
-    upgrade_sqlite_schema()
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database tables ensured via Base.metadata.create_all")
-    db = SessionLocal()
+def _seed_network(bind: Connection | None = None) -> None:
+    db = SessionLocal(bind=bind)
     try:
         facility_count = db.query(models.Facility).count()
         if facility_count == 0:
             seed_canonical_network(db)
             logger.info("Canonical network seeded (facilities were empty)")
         else:
-            # Idempotently backfill canonical edge-case fixtures on databases created
-            # before the ledger/failure-injection seed existed.
+            # Backfill canonical fixtures for databases created before these seeds existed.
             seed_failure_injections(db)
             logger.info("Canonical network already present (%d facilities)", facility_count)
     finally:
         db.close()
+
+
+def _initialize_database() -> None:
+    # Upgrade pre-existing SQLite files before ensuring the full schema.
+    upgrade_sqlite_schema()
+    if engine.dialect.name != "postgresql":
+        Base.metadata.create_all(bind=engine)
+        logger.info("Database tables ensured via Base.metadata.create_all")
+        _seed_network()
+        return
+
+    # Vercel can start multiple instances at once; PostgreSQL enum/table DDL is
+    # not safe when concurrent create_all calls race.
+    with engine.connect() as connection:
+        connection.execute(
+            text("SELECT pg_advisory_lock(:lock_id)"),
+            {"lock_id": _POSTGRES_STARTUP_LOCK_ID},
+        )
+        connection.commit()
+        try:
+            Base.metadata.create_all(bind=connection)
+            logger.info("Database tables ensured via Base.metadata.create_all")
+            _seed_network(bind=connection)
+        finally:
+            connection.rollback()
+            unlocked = connection.execute(
+                text("SELECT pg_advisory_unlock(:lock_id)"),
+                {"lock_id": _POSTGRES_STARTUP_LOCK_ID},
+            ).scalar_one()
+            connection.commit()
+            if not unlocked:
+                raise RuntimeError("PostgreSQL startup advisory lock was not held")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Schema or seed failures must prevent a false healthy startup.
+    _initialize_database()
 
     yield
 
