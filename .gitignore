@@ -1,0 +1,29 @@
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+.env*
+!.env.example
+
+# Python / backend
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.sqlite3
+*.db
+*.db-*
+backend/data/
+photos and videos of site/
+Pulse-Project-Brief.pdf
+PROJECT_STATUS.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local README preview
+readme-preview.html

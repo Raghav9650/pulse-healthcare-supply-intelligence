@@ -1,0 +1,154 @@
+{
+  "alert_disposition_funnel": {
+    "interruptive": {
+      "acknowledged": 0,
+      "dismissed": 0,
+      "generated": 0,
+      "open": 0,
+      "resolved": 0
+    },
+    "morning_digest": {
+      "acknowledged": 2,
+      "dismissed": 0,
+      "generated": 6,
+      "open": 2,
+      "resolved": 2
+    },
+    "passive": {
+      "acknowledged": 1,
+      "dismissed": 0,
+      "generated": 3,
+      "open": 1,
+      "resolved": 1
+    }
+  },
+  "audit_log_completeness": {
+    "expected": 176,
+    "percent": 100.0,
+    "recorded": 176
+  },
+  "benchmark": {
+    "naive": {
+      "emergency_procurements": 13,
+      "expiry_waste_units": 60,
+      "service_level_by_day": [
+        100.0,
+        96.55,
+        50.0,
+        59.26,
+        36.36,
+        50.0,
+        43.75,
+        55.17,
+        76.47,
+        78.12,
+        85.29,
+        78.38,
+        85.29,
+        81.25,
+        48.48,
+        50.0,
+        45.45,
+        40.0,
+        58.06,
+        76.47,
+        82.86,
+        84.62,
+        83.33,
+        87.88,
+        70.0,
+        46.15,
+        44.83,
+        43.75,
+        32.14,
+        61.29
+      ],
+      "stockout_days_by_ven": {
+        "E": 34,
+        "N": 25,
+        "V": 24
+      },
+      "whole_pack_transfers": 0
+    },
+    "policy": {
+      "emergency_procurements": 16,
+      "expiry_waste_units": 58,
+      "service_level_by_day": [
+        96.88,
+        96.55,
+        95.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        95.83,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "stockout_days_by_ven": {
+        "V": 4
+      },
+      "whole_pack_transfers": 7
+    },
+    "stockout_days_avoided_by_ven": {
+      "E": 34,
+      "N": 25,
+      "V": 20
+    }
+  },
+  "expiry_waste_prevented_units": 2,
+  "forecast": {
+    "endpoint": "/api/v1/forecaster/run",
+    "fallback_source": "cache",
+    "series_count": 9,
+    "timeout_fallback_used": true
+  },
+  "generated_at": "2026-12-08T11:57:48.863196+00:00",
+  "horizon_days": 30,
+  "period": {
+    "end": "2027-01-06",
+    "start": "2026-12-08"
+  },
+  "policy_breaches": {
+    "approved": 0,
+    "total": 0,
+    "unapproved": 0
+  },
+  "random_seed_reproducibility": "Demand and disruptions use one shared seed for both strategies.",
+  "run_id": "0f09b69e2f83402cb33f7ac7bd06b81e",
+  "scenario": "monsoon",
+  "scenario_injections": [
+    "Outbreak demand spike at Facility B for Medicine X (days 9\u201313).",
+    "Ghost stock discrepancy and a physical-count reconciliation event.",
+    "Rationed dispensing with latent demand recovery on two days.",
+    "Offline events delivered after a simulated 48-hour synchronization delay.",
+    "Overlapping near-expiry batches evaluated with FEFO against the naive baseline.",
+    "Forecaster timeout forced after a successful warm run; cache fallback served."
+  ],
+  "scenario_parameters": {
+    "demand_surge_percent": 20,
+    "route_capacity_reduction": 35
+  },
+  "schema_version": "1.0",
+  "seed": 42
+}

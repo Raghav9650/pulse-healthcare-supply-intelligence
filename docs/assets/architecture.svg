@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-label="Pulse system architecture">
+  <defs>
+    <linearGradient id="abg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b13"/>
+      <stop offset="0.55" stop-color="#0a1320"/>
+      <stop offset="1" stop-color="#071019"/>
+    </linearGradient>
+    <linearGradient id="aaccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <radialGradient id="aglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#0ea5e9" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="agrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0v40" fill="none" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#34d399"/>
+    </marker>
+    <style>
+      .layer { fill: #0b1624; stroke: #1c3348; stroke-width: 1.2; }
+      .card { fill: #0d1b2b; stroke: #1f4056; stroke-width: 1.1; }
+      .card-hit { fill: #0c2436; stroke: #2b6b8c; stroke-width: 1.3; }
+      .chip { fill: #0a1a2a; stroke: #1d3a4f; stroke-width: 1; }
+      .eyebrow { font: 600 10.5px "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 2.2px; fill: #5f87a3; }
+      .title { font: 600 15px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #e8f2fb; }
+      .body { font: 400 12.5px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #93a9bd; }
+      .chip-t { font: 500 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #c3d6e6; }
+      .edge { font: 500 10.5px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #6f8aa0; letter-spacing: .3px; }
+      .num { font: 700 11px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #0b1624; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="720" fill="url(#abg)"/>
+  <rect width="1200" height="720" fill="url(#agrid)"/>
+  <circle cx="1040" cy="90" r="300" fill="url(#aglow)"/>
+
+  <!-- experience layer -->
+  <rect class="layer" x="60" y="58" width="1080" height="96" rx="14"/>
+  <text class="eyebrow" x="84" y="84">EXPERIENCE</text>
+  <text class="title" x="84" y="106">Next.js 15 · React 19 · TypeScript</text>
+  <g>
+    <rect class="chip" x="84" y="118" width="118" height="24" rx="6"/><text class="chip-t" x="143" y="134" text-anchor="middle">Command center</text>
+    <rect class="chip" x="212" y="118" width="126" height="24" rx="6"/><text class="chip-t" x="275" y="134" text-anchor="middle">Transfers · WhyNotLog</text>
+    <rect class="chip" x="348" y="118" width="96" height="24" rx="6"/><text class="chip-t" x="396" y="134" text-anchor="middle">Forecasts</text>
+    <rect class="chip" x="454" y="118" width="104" height="24" rx="6"/><text class="chip-t" x="506" y="134" text-anchor="middle">Governance</text>
+    <rect class="chip" x="568" y="118" width="120" height="24" rx="6"/><text class="chip-t" x="628" y="134" text-anchor="middle">Resilience replay</text>
+    <rect class="chip" x="698" y="118" width="128" height="24" rx="6"/><text class="chip-t" x="762" y="134" text-anchor="middle">Offline queue</text>
+  </g>
+  <text class="edge" x="1060" y="134" text-anchor="end">SSE live updates</text>
+
+  <!-- client to api -->
+  <line x1="600" y1="154" x2="600" y2="206" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text class="edge" x="612" y="174">JSON · X-User-Id / X-User-Role</text>
+  <text class="edge" x="612" y="192">requests are role-checked server-side</text>
+
+  <!-- api layer -->
+  <rect class="layer" x="60" y="210" width="1080" height="86" rx="14"/>
+  <text class="eyebrow" x="84" y="236">API</text>
+  <text class="title" x="84" y="258">FastAPI 0.115 · Pydantic v2 contracts</text>
+  <g>
+    <rect class="chip" x="404" y="238" width="86" height="24" rx="6"/><text class="chip-t" x="447" y="254" text-anchor="middle">RBAC</text>
+    <rect class="chip" x="500" y="238" width="118" height="24" rx="6"/><text class="chip-t" x="559" y="254" text-anchor="middle">REST routers</text>
+    <rect class="chip" x="628" y="238" width="104" height="24" rx="6"/><text class="chip-t" x="680" y="254" text-anchor="middle">SSE stream</text>
+    <rect class="chip" x="742" y="238" width="142" height="24" rx="6"/><text class="chip-t" x="813" y="254" text-anchor="middle">Schema validation</text>
+  </g>
+  <text class="edge" x="1060" y="254" text-anchor="end">/api/v1</text>
+
+  <!-- bus -->
+  <line x1="600" y1="296" x2="600" y2="330" stroke="#2a4b61" stroke-width="1.4"/>
+  <line x1="158" y1="330" x2="1042" y2="330" stroke="#2a4b61" stroke-width="1.4"/>
+  <g stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arrow)">
+    <line x1="158" y1="330" x2="158" y2="356"/>
+    <line x1="379" y1="330" x2="379" y2="356"/>
+    <line x1="600" y1="330" x2="600" y2="356"/>
+    <line x1="821" y1="330" x2="821" y2="356"/>
+    <line x1="1042" y1="330" x2="1042" y2="356"/>
+  </g>
+  <text class="edge" x="614" y="320">orchestration</text>
+
+  <!-- engines -->
+  <g>
+    <rect class="card" x="60" y="360" width="196" height="126" rx="12"/>
+    <text class="eyebrow" x="78" y="384">01 · LEDGER</text>
+    <text class="title" x="78" y="405">Event store</text>
+    <text class="body" x="78" y="428">Idempotent ingest</text>
+    <text class="body" x="78" y="446">effective-date replay</text>
+    <text class="body" x="78" y="464">zero-stock-aware AMC</text>
+  </g>
+
+  <g>
+    <rect class="card" x="281" y="360" width="196" height="126" rx="12"/>
+    <text class="eyebrow" x="299" y="384">02 · INTEGRITY</text>
+    <text class="title" x="299" y="405">Trust the count</text>
+    <text class="body" x="299" y="428">IRI risk scoring</text>
+    <text class="body" x="299" y="446">three cycle-count lanes</text>
+    <text class="body" x="299" y="464">censored-demand recovery</text>
+  </g>
+
+  <g>
+    <rect class="card" x="502" y="360" width="196" height="126" rx="12"/>
+    <text class="eyebrow" x="520" y="384">03 · FORECAST</text>
+    <text class="title" x="520" y="405">See demand</text>
+    <text class="body" x="520" y="428">ADI / CV² routing</text>
+    <text class="body" x="520" y="446">smooth · Croston · TSB</text>
+    <text class="body" x="520" y="464">P10–P99 · 14 days</text>
+  </g>
+
+  <g>
+    <rect class="card-hit" x="723" y="360" width="196" height="126" rx="12"/>
+    <text class="eyebrow" x="741" y="384" style="fill:#4fd1c5">04 · OPTIMIZE</text>
+    <text class="title" x="741" y="405">Whole-pack MILP</text>
+    <text class="body" x="741" y="428">PuLP + HiGHS · 5 s cap</text>
+    <text class="body" x="741" y="446">FEFO · donor buffer</text>
+    <text class="body" x="741" y="464">WhyNotLog reasons</text>
+    <text class="edge" x="741" y="480" style="fill:#4fd1c5">heuristic fallback, same gates</text>
+  </g>
+
+  <g>
+    <rect class="card" x="944" y="360" width="196" height="126" rx="12"/>
+    <text class="eyebrow" x="962" y="384">05 · GOVERN</text>
+    <text class="title" x="962" y="405">Evidence</text>
+    <text class="body" x="962" y="428">RBAC · dual sign-off</text>
+    <text class="body" x="962" y="446">credits · alerts</text>
+    <text class="body" x="962" y="464">append-only audit</text>
+  </g>
+
+  <!-- engine arrows -->
+  <g stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arrow)">
+    <line x1="256" y1="423" x2="275" y2="423"/>
+    <line x1="477" y1="423" x2="496" y2="423"/>
+    <line x1="698" y1="423" x2="717" y2="423"/>
+    <line x1="919" y1="423" x2="938" y2="423"/>
+  </g>
+
+  <!-- evidence feedback -->
+  <path d="M1140 423 H1160 V253 H1148" fill="none" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrowG)"/>
+  <text class="edge" x="1164" y="340" transform="rotate(-90 1164 340)" text-anchor="middle">approvals · credits · SSE</text>
+
+  <!-- data layer -->
+  <line x1="600" y1="486" x2="600" y2="564" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text class="edge" x="612" y="516">read snapshot</text>
+  <text class="edge" x="612" y="532">commit transfer</text>
+
+  <rect class="layer" x="60" y="568" width="1080" height="82" rx="14"/>
+  <text class="eyebrow" x="84" y="594">STATE</text>
+  <text class="title" x="84" y="616">SQLite (WAL) by default · PostgreSQL via DATABASE_URL</text>
+  <text class="body" x="84" y="636">stock ledger · batches · transfers · approvals · credits · alerts · replay artifacts</text>
+  <rect x="1000" y="590" width="116" height="34" rx="8" fill="#0a1a2a" stroke="#1d3a4f"/>
+  <text class="chip-t" x="1058" y="612" text-anchor="middle">audit-safe</text>
+
+  <!-- footer rule -->
+  <rect x="60" y="680" width="150" height="3" rx="1.5" fill="url(#aaccent)"/>
+  <text class="edge" x="222" y="686">Failures degrade to deterministic paths · no silent unsafe plan</text>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="Pulse — Last-Mile Healthcare Supply Intelligence">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b13"/>
+      <stop offset="0.55" stop-color="#0a1422"/>
+      <stop offset="1" stop-color="#071019"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="0.55" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#0ea5e9" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0v40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="340" fill="url(#bg)"/>
+  <rect width="1280" height="340" fill="url(#grid)"/>
+  <circle cx="1030" cy="70" r="260" fill="url(#glow1)"/>
+  <circle cx="180" cy="290" r="240" fill="url(#glow2)"/>
+
+  <g transform="translate(72 88)">
+    <rect x="0" y="0" width="64" height="64" rx="18" fill="#0b1a2a" stroke="#1d4e6b" stroke-width="1.5"/>
+    <path d="M32 47s-15-9.2-15-19a8.6 8.6 0 0 1 15-5.6A8.6 8.6 0 0 1 47 28c0 9.8-15 19-15 19Z" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M14 32h8l3-6 4 12 3-6h8" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <text x="160" y="118" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="15" letter-spacing="5.5" fill="#5f7d97">LAST-MILE SUPPLY INTELLIGENCE</text>
+  <text x="157" y="196" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="86" font-weight="700" letter-spacing="-2" fill="#f2f8ff">Pulse</text>
+  <text x="160" y="240" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" fill="#9fb3c8">Predict stockouts. Move surplus before it expires. Prove every decision.</text>
+
+  <g opacity="0.95">
+    <path d="M800 290h380" stroke="#1b3247" stroke-width="1"/>
+    <path d="M812 290h34l12-26 16 54 14-38 12 10h30l10-22 14 44 12-22h22l10-18 12 36 12-18h34" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="968" cy="290" r="5" fill="#34d399"/>
+    <circle cx="1052" cy="290" r="5" fill="#38bdf8"/>
+    <circle cx="1160" cy="290" r="5" fill="#38bdf8"/>
+  </g>
+
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" fill="#7d97ae">
+    <text x="800" y="328">WHOLE-PACK MILP</text>
+    <text x="948" y="328">FEFO</text>
+    <text x="1015" y="328">DUAL SIGN-OFF</text>
+    <text x="1145" y="328">30-DAY REPLAY</text>
+  </g>
+
+  <rect x="72" y="296" width="140" height="3" rx="1.5" fill="url(#accent)"/>
+</svg>
